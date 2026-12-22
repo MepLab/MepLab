@@ -60,6 +60,10 @@ class Hauslisten:
             daten["item"] = f"{name} ({menge})"
         await self._anfrage("POST", "services/todo/add_item", daten)
 
+    async def zeige(self, kennung: str, zustand: str, merkmale: dict[str, Any]) -> None:
+        """Legt einen Sensor an oder erneuert ihn. Nach einem Neustart ist er weg."""
+        await self._anfrage("POST", f"states/{kennung}", {"state": zustand, "attributes": merkmale})
+
     async def melde(self, titel: str, text: str, kennung: str) -> None:
         """Zeigt eine Benachrichtigung in der Glocke von Home Assistant."""
         daten = {"title": titel, "message": text, "notification_id": f"tm7_{kennung}"}

@@ -1,5 +1,5 @@
 FROM python:3.13-slim
-LABEL io.hass.type="app" io.hass.version="0.5.1" io.hass.arch="amd64|aarch64"
+LABEL io.hass.type="app" io.hass.version="0.6.0" io.hass.arch="amd64|aarch64"
 ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.txt ./

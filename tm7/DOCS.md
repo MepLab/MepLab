@@ -46,12 +46,21 @@ Bilder verstehen.
    Ein Kleinkind zählt als halbe Portion. Die Angaben merkt sich die App für den nächsten Plan.
 2. Auswählen, woher die Gerichte kommen: alle Rezepte aus Tandoor oder nur ein Schlagwort, dazu die
    Cookidoo-Merkliste, eine eigene Cookidoo-Liste oder nichts aus Cookidoo.
-3. Gefällt ein Gericht nicht, **Anderes Gericht** drücken.
+3. Der Plan lässt sich jederzeit ändern:
+   - In der **Übersicht** je Tag ein anderes Gericht aus dem Plan wählen, ein Rezept suchen, die KI
+     fragen oder den Tag frei lassen. Die Portionen passen sich an.
+   - Beim Gericht: **KI-Vorschlag statt diesem** oder **Selbst ersetzen** gilt für alle seine Tage.
+     **Früher kochen** und **Später kochen** tauschen die Tage mit dem Nachbargericht.
 4. **Einkaufsliste dazu erstellen** übernimmt alle Gerichte mit den passenden Mengen.
+   Ändert ihr den Plan danach, bietet die Einkaufsliste **Liste anpassen** an. Was schon an Bring
+   gesendet ist, ändert sie dort nicht.
 
 Gebt den Familiengerichten in Tandoor ein Schlagwort wie „Familie“, dann wählt die App es von selbst
 vor. Rezepte aus Tandoor rechnet sie auf eure Portionen um. Originale aus Cookidoo haben feste Mengen,
 dort steht dabei, wie oft ihr sie kochen müsst.
+
+Für eine Karte im Dashboard gibt es den Sensor `sensor.tm7_wochenplan`: Der Zustand ist das heutige
+Gericht, das Attribut `tage` enthält je Tag `datum`, `gericht` und `kochen`.
 
 Ob ein Gericht zum Kleinkind passt und wie voll der Mixtopf wird, schätzt die KI. Prüft beides selbst.
 
@@ -76,7 +85,7 @@ der Bring-App ein Passwort fest. Andere To-do-Listen in Home Assistant gehen auc
 - Für den Wochenplan liest sie in Cookidoo die gewählte Liste und deren Rezepte. Dabei ändert sie
   dort nichts.
 - In Home Assistant liest sie die vorhandenen Listen und trägt Zutaten ein, wenn ihr auf den Knopf
-  drückt. Technisch bekommt sie dafür Zugriff auf die Schnittstelle von Home Assistant.
+  drückt. Dazu legt sie den Sensor für den Wochenplan an. Technisch bekommt sie dafür Zugriff auf die Schnittstelle von Home Assistant.
 - Rezepttexte, Screenshots und die Angaben zum Wochenplan gehen an den eingetragenen KI-Anbieter.
 - Alle angemeldeten Nutzer eures Home Assistant können die App öffnen.
 - Zugangsdaten liegen in den Einstellungen der App und damit auch in Home-Assistant-Backups.

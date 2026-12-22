@@ -2,10 +2,10 @@
 
 import json
 import math
-from datetime import date
-from typing import Any
+from datetime import date, timedelta
+from typing import Any, Self
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from .anzeige import zahl
 from .einkauf import portionen_von
@@ -29,6 +29,7 @@ Regeln:
 - Wähle genau "anzahl" verschiedene Gerichte, nur mit einer "id" aus "rezepte". Nimm nur
   Hauptgerichte, die eine Familie satt machen, also kein Brot, keinen Kuchen, keine reine Beilage.
   Gibt es davon weniger, liefere weniger und sag in "hinweis" kurz, was fehlt.
+- Ist "festgelegt" wahr, steht das Gericht schon fest. Nimm es auf jeden Fall und beurteile es nur.
 - Beachte "wuensche" streng, vor allem Unverträglichkeiten und was jemand nicht isst.
 - Sind "kleinkinder" dabei, wähle nur Gerichte, die ein Kleinkind mitessen kann: mild, salzarm oder
   leicht so zu machen, ohne Alkohol, ohne rohes Ei, rohen Fisch oder rohes Fleisch, ohne ganze
@@ -50,6 +51,7 @@ Regeln:
   Thermomix ist, mit Flüssigkeit. 0, wenn der Mixtopf dafür nicht gebraucht wird.
 """
 MAX_REZEPTE = 150
+AUFHEBEN = 2  # So viele Tage nach dem Kochen ist im Kühlschrank noch in Ordnung.
 KLEINKIND = 0.5  # Anteil an der Portion eines Erwachsenen
 Nummer = int | str  # Zahl aus Tandoor oder Cookidoo-Kennung wie "r123"
 
@@ -66,9 +68,8 @@ class Vorgaben(Streng):
     cookidoo: str = Field(default="merkliste", max_length=60)  # leer, "merkliste" oder Listen-ID
 
     @property
-    def esser(self) -> float:
-        """Portionen für alle Tage eines Gerichts."""
-        return (self.erwachsene + KLEINKIND * self.kleinkinder) * self.tage
+    def pro_tag(self) -> float:
+        return self.erwachsene + KLEINKIND * self.kleinkinder
 
 
 class Wahl(Streng):
@@ -97,6 +98,8 @@ class Gericht(Streng):
     zweiter_tag: str = ""
     kleinkind: str = ""
     hinweise: list[str] = Field(default_factory=list)
+    tage: list[int] = Field(default_factory=list)  # ab 0 gezählt, gekocht wird am ersten
+    wahl: Wahl | None = None  # Schätzwerte der KI zum Nachrechnen
 
 
 class Wochenplan(Streng):
@@ -104,6 +107,77 @@ class Wochenplan(Streng):
     gerichte: list[Gericht]
     abgelehnt: list[Nummer] = Field(default_factory=list)
     hinweis: str = ""
+
+    @model_validator(mode="after")
+    def _tage_ergaenzen(self) -> Self:
+        """Pläne aus Version 0.5 kennen nur die Reihenfolge."""
+        if self.gerichte and all(g.wahl is None and not g.tage for g in self.gerichte):
+            verteile(self.gerichte, self.vorgaben.tage)
+        return self
+
+    @property
+    def laenge(self) -> int:
+        return self.vorgaben.anzahl * self.vorgaben.tage
+
+    def gericht(self, nummer: Nummer | None) -> Gericht | None:
+        return next((g for g in self.gerichte if g.id == nummer), None)
+
+    def am(self, tag: int) -> Gericht | None:
+        return next((g for g in self.gerichte if tag in g.tage), None)
+
+    def sortiere(self) -> None:
+        """Nach Kochtag. Gerichte ohne Tag stehen hinten."""
+        self.gerichte.sort(key=lambda g: min(g.tage, default=self.laenge))
+
+    def setze_tag(self, tag: int, gericht: Gericht | None) -> list[Gericht]:
+        """Belegt einen Tag neu und liefert die Gerichte, deren Menge sich ändert."""
+        vorher = self.am(tag)
+        if vorher is gericht:
+            return []
+        if vorher:
+            vorher.tage.remove(tag)
+        if gericht:
+            gericht.tage = sorted([*gericht.tage, tag])
+        self.sortiere()
+        return [g for g in (vorher, gericht) if g and g.tage]
+
+    def verschiebe(self, gericht: Gericht, richtung: int) -> None:
+        """Tauscht die Tage mit dem Gericht davor oder danach. Mengen bleiben gleich."""
+        geplant = [g for g in self.gerichte if g.tage]
+        platz = geplant.index(gericht) if gericht in geplant else -1
+        anderer = platz + richtung
+        if platz < 0 or not 0 <= anderer < len(geplant):
+            raise TM7Fehler("Weiter lässt sich das Gericht nicht verschieben.")
+        erst, dann = geplant[max(platz, anderer)], geplant[min(platz, anderer)]
+        tage = sorted(erst.tage + dann.tage)
+        erst.tage, dann.tage = tage[: len(erst.tage)], tage[len(erst.tage) :]
+        self.sortiere()
+
+    def uebersicht(self) -> list[dict[str, Any]]:
+        ergebnis = []
+        for tag in range(self.laenge):
+            g = self.am(tag)
+            ergebnis.append(
+                {
+                    "datum": (self.vorgaben.beginn + timedelta(days=tag)).isoformat(),
+                    "gericht": g.name if g else None,
+                    "id": g.id if g else None,
+                    "kochen": bool(g and tag == g.tage[0]),
+                }
+            )
+        return ergebnis
+
+
+def verteile(gerichte: list[Gericht], tage: int) -> None:
+    for i, g in enumerate(gerichte):
+        g.tage = list(range(i * tage, (i + 1) * tage))
+
+
+def lagerhinweis(gericht: Gericht) -> str | None:
+    spanne = gericht.tage[-1] - gericht.tage[0] if gericht.tage else 0
+    if spanne <= AUFHEBEN:
+        return None
+    return f"Zwischen Kochen und letztem Essen liegen {spanne} Tage. Frier den späten Teil ein."
 
 
 def zutatennamen(rezept: dict[str, Any]) -> list[str]:
@@ -141,13 +215,16 @@ def kochbar(rezepte: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return ergebnis
 
 
-def berechne(rezept: dict[str, Any], wahl: Wahl, vorgaben: Vorgaben) -> Gericht:
+def berechne(
+    rezept: dict[str, Any], wahl: Wahl, vorgaben: Vorgaben, tage: int | None = None
+) -> Gericht:
     """Mengen und Durchgänge rechnet die App selbst, von der KI kommen nur Schätzwerte."""
-    laut_rezept = portionen_von(rezept)
+    laut_rezept, geschaetzt = portionen_von(rezept), wahl
+    esser = vorgaben.pro_tag * (tage or vorgaben.tage)
     if rezept.get("link") and "portion" in (rezept.get("servings_text") or "").casefold():
         # Auf die Angabe von Cookidoo ist mehr Verlass als auf eine Schätzung.
         wahl = wahl.model_copy(update={"reicht_fuer": laut_rezept})
-    mal = vorgaben.esser / wahl.reicht_fuer
+    mal = esser / wahl.reicht_fuer
     if rezept.get("link"):
         # Geführte Originale haben feste Mengen. Bis zu einem Zehntel weniger ist in Ordnung.
         mal = max(1, math.ceil(mal - 0.1))
@@ -164,7 +241,7 @@ def berechne(rezept: dict[str, Any], wahl: Wahl, vorgaben: Vorgaben) -> Gericht:
         if mal > 1:
             hinweise.append(
                 f"Koch das Rezept {mal}-mal. Das ergibt {zahl(portionen)} Portionen, gebraucht "
-                f"werden etwa {zahl(vorgaben.esser)}."
+                f"werden etwa {zahl(esser)}."
             )
         wahl = wahl.model_copy(update={"mixtopf_ml": 0})  # Originale passen in den Mixtopf.
     fuellung = wahl.mixtopf_ml * faktor
@@ -190,9 +267,10 @@ def berechne(rezept: dict[str, Any], wahl: Wahl, vorgaben: Vorgaben) -> Gericht:
         nutzt=list(
             dict.fromkeys(vorhanden[n.casefold()] for n in wahl.nutzt if n.casefold() in vorhanden)
         ),
-        zweiter_tag=wahl.zweiter_tag if vorgaben.tage > 1 else "",
+        zweiter_tag=wahl.zweiter_tag if (tage or vorgaben.tage) > 1 else "",
         kleinkind=wahl.kleinkind if vorgaben.kleinkinder else "",
         hinweise=hinweise,
+        wahl=geschaetzt,
     )
 
 
@@ -203,6 +281,8 @@ async def waehle(
     anzahl: int,
     im_plan: list[str] | None = None,
     zuletzt: list[str] | None = None,
+    tage: int | None = None,
+    festgelegt: bool = False,
     versuche: int = 3,
 ) -> tuple[list[Gericht], str]:
     """rezepte: Tandoor-Daten, aus denen gewählt werden darf."""
@@ -211,8 +291,9 @@ async def waehle(
         "anzahl": anzahl,
         "erwachsene": vorgaben.erwachsene,
         "kleinkinder": vorgaben.kleinkinder,
-        "benoetigte_portionen": vorgaben.esser,
-        "tage": vorgaben.tage,
+        "benoetigte_portionen": vorgaben.pro_tag * (tage or vorgaben.tage),
+        "tage": tage or vorgaben.tage,
+        "festgelegt": festgelegt,
         "erster_tag": vorgaben.beginn.isoformat(),
         "vorhanden": vorgaben.vorhanden,
         "wuensche": vorgaben.wuensche,
@@ -239,7 +320,9 @@ async def waehle(
             elif len(set(nummern)) != len(nummern) or len(nummern) > anzahl:
                 fehler = f"Höchstens {anzahl} Gerichte, jedes nur einmal."
             else:
-                gerichte = [berechne(bekannt[str(g.id)], g, vorgaben) for g in auswahl.gerichte]
+                gerichte = [
+                    berechne(bekannt[str(g.id)], g, vorgaben, tage) for g in auswahl.gerichte
+                ]
                 return gerichte, auswahl.hinweis
         nachrichten += [
             {"role": "assistant", "content": antwort},

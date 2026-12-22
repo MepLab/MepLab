@@ -9,6 +9,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import date
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -36,7 +37,18 @@ from .fehler import TM7Fehler
 from .hausliste import Hauslisten
 from .ki import wandle_um
 from .modell import PLATZHALTER, Rezeptdatei
-from .plan import MAX_REZEPTE, Vorgaben, Wochenplan, kochbar, waehle
+from .plan import (
+    MAX_REZEPTE,
+    Gericht,
+    Vorgaben,
+    Wahl,
+    Wochenplan,
+    berechne,
+    kochbar,
+    lagerhinweis,
+    verteile,
+    waehle,
+)
 from .quelle import finde_link, lade_bild, lies_link
 from .regeln import pruefe
 from .tandoor import lese_rezept
@@ -51,6 +63,8 @@ PFLICHT = {
     "COOKIDOO_PASSWORT": "Cookidoo-Passwort",
 }
 MAX_ORIGINALE = 100
+PLANSENSOR = "sensor.tm7_wochenplan"
+SENSORTAKT = 300
 GRUNDVORRAT = "Wasser, Salz, Pfeffer"
 _LOG = logging.getLogger("tm7")
 
@@ -346,6 +360,15 @@ def lies_gemerkte(app: web.Application) -> dict[str, dict[str, Any]]:
         return {}
 
 
+async def hole_rezept(app: web.Application, nummer: int | str) -> dict[str, Any]:
+    if isinstance(nummer, int):
+        return await tandoor(app[SITZUNG]).daten(nummer)
+    rezept = lies_gemerkte(app).get(nummer)
+    if rezept is None:
+        raise TM7Fehler("Ein Cookidoo-Rezept ist hier nicht mehr bekannt. Bitte entfernen.")
+    return rezept
+
+
 async def einkauf(request: web.Request) -> web.Response:
     try:
         wahl = [
@@ -356,15 +379,7 @@ async def einkauf(request: web.Request) -> web.Response:
         raise TM7Fehler("Ungültige Anfrage.") from e
     if len(wahl) > 30 or any(p is not None and not 0 < p <= 100 for _, p in wahl):
         raise TM7Fehler("Bitte höchstens 30 Rezepte mit je 1 bis 100 Portionen wählen.")
-    quelle = tandoor(request.app[SITZUNG])
-    originale = lies_gemerkte(request.app)
-    if any(isinstance(i, str) and i not in originale for i, _ in wahl):
-        raise TM7Fehler("Ein Cookidoo-Rezept ist hier nicht mehr bekannt. Bitte entfernen.")
-
-    async def hole(i: int | str) -> dict[str, Any]:
-        return originale[i] if isinstance(i, str) else await quelle.daten(i)
-
-    daten = await asyncio.gather(*(hole(i) for i, _ in wahl))
+    daten = await asyncio.gather(*(hole_rezept(request.app, i) for i, _ in wahl))
     gewaehlt = [(d, p or portionen_von(d)) for d, (_, p) in zip(daten, wahl, strict=True)]
     posten = sammle(gewaehlt, namen(grundvorrat(request.app)))
     return web.json_response(
@@ -445,6 +460,10 @@ async def plan(request: web.Request) -> web.Response:
         datei = lade(pfad) if pfad and pfad.is_file() else None
         gericht["tm7"] = datei.original.portionen if datei else None
         gericht["cookidoo"] = bool(datei and datei.cookidoo_id)
+        if hinweis := lagerhinweis(aktuell.gericht(gericht["id"])):
+            gericht["hinweise"].append(hinweis)
+    if aktuell:
+        daten["uebersicht"] = aktuell.uebersicht()
     return web.json_response(
         {"laeuft": zustand.plant is not None, "fehler": zustand.planfehler, "plan": daten}
     )
@@ -492,6 +511,46 @@ async def auswahl_fuer(
     return [r for r in kochbar(daten) if r["id"] not in ohne], hinweise
 
 
+async def sichere_plan(app: web.Application, plan: Wochenplan) -> None:
+    app[ZUSTAND].plan.write_text(plan.model_dump_json(indent=2), encoding="utf-8")
+    try:
+        await zeige_sensor(app)
+    except TM7Fehler as e:
+        _LOG.warning("Wochenplan-Sensor: %s", e)
+
+
+async def zeige_sensor(app: web.Application) -> None:
+    """Stellt den Plan für Karten in Home Assistant als Sensor bereit."""
+    plan = lies_plan(app)
+    if plan is None or not os.environ.get("SUPERVISOR_TOKEN"):
+        return
+    tage = plan.uebersicht()
+    heute = next((t for t in tage if t["datum"] == date.today().isoformat()), None)
+    await Hauslisten(app[SITZUNG]).zeige(
+        PLANSENSOR,
+        ((heute and heute["gericht"]) or "Nichts geplant")[:250],
+        {
+            "friendly_name": "Wochenplan",
+            "icon": "mdi:silverware-fork-knife",
+            "tage": [{k: t[k] for k in ("datum", "gericht", "kochen")} for t in tage],
+        },
+    )
+
+
+async def pflege_sensor(app: web.Application) -> None:
+    """Erneuert den Sensor am neuen Tag und nach einem Neustart von Home Assistant."""
+    gemeldet = False
+    while True:
+        try:
+            await zeige_sensor(app)
+            gemeldet = False
+        except TM7Fehler as e:
+            if not gemeldet:
+                _LOG.warning("Wochenplan-Sensor: %s", e)
+                gemeldet = True
+        await asyncio.sleep(SENSORTAKT)
+
+
 def starte_plan(app: web.Application, arbeit: Callable[[], Awaitable[Wochenplan]]) -> None:
     zustand = app[ZUSTAND]
     if zustand.plant is not None:
@@ -500,7 +559,7 @@ def starte_plan(app: web.Application, arbeit: Callable[[], Awaitable[Wochenplan]
     async def arbeite() -> None:
         try:
             neu = await arbeit()
-            zustand.plan.write_text(neu.model_dump_json(indent=2), encoding="utf-8")
+            await sichere_plan(app, neu)
         except TM7Fehler as e:
             zustand.planfehler = str(e)
         except Exception:  # noqa: BLE001 - läuft im Hintergrund, sonst sieht es niemand
@@ -536,6 +595,7 @@ async def plan_neu(request: web.Request) -> web.Response:
             raise TM7Fehler(f"Kein Rezept passt als Hauptgericht. {hinweis}".strip())
         if len(gerichte) < vorgaben.anzahl:
             hinweis = f"Nur {len(gerichte)} von {vorgaben.anzahl} Gerichten gefunden. {hinweis}"
+        verteile(gerichte, vorgaben.tage)
         hinweis = " ".join([hinweis, *hinweise]).strip()
         return Wochenplan(vorgaben=vorgaben, gerichte=gerichte, hinweis=hinweis)
 
@@ -543,26 +603,147 @@ async def plan_neu(request: web.Request) -> web.Response:
     return web.json_response({"laeuft": True})
 
 
-async def plan_tauschen(request: web.Request) -> web.Response:
-    rezept_id = (await json_daten(request)).get("id")
-    alt = lies_plan(request.app)
-    if alt is None or all(g.id != rezept_id for g in alt.gerichte):
+def plan_zum_aendern(app: web.Application) -> Wochenplan:
+    if app[ZUSTAND].plant is not None:
+        raise TM7Fehler("Der Wochenplan wird gerade erstellt.")
+    aktuell = lies_plan(app)
+    if aktuell is None:
+        raise TM7Fehler("Es gibt noch keinen Wochenplan.")
+    return aktuell
+
+
+def gericht_aus(aktuell: Wochenplan, nummer: Any) -> Gericht:
+    gericht = aktuell.gericht(nummer)
+    if gericht is None:
         raise TM7Fehler("Dieses Gericht steht nicht mehr im Plan.")
-    frage = ki(request.app[SITZUNG])
+    return gericht
+
+
+def tag_aus(aktuell: Wochenplan, wert: Any) -> int:
+    if not isinstance(wert, int) or not 0 <= wert < aktuell.laenge:
+        raise TM7Fehler("Diesen Tag gibt es im Plan nicht.")
+    return wert
+
+
+async def rechne_neu(app: web.Application, aktuell: Wochenplan, betroffen: list[Gericht]) -> None:
+    for alt in betroffen:
+        rezept = await hole_rezept(app, alt.id)
+        wahl = alt.wahl or Wahl(
+            id=alt.id,
+            reicht_fuer=max(0.5, portionen_von(rezept)),
+            **alt.model_dump(include={"grund", "nutzt", "zweiter_tag", "kleinkind"}),
+        )
+        neu = berechne(rezept, wahl, aktuell.vorgaben, len(alt.tage))
+        aktuell.gerichte[aktuell.gerichte.index(alt)] = neu.model_copy(update={"tage": alt.tage})
+
+
+async def plan_tag(request: web.Request) -> web.Response:
+    """Belegt einen Tag mit einem Gericht aus dem Plan oder lässt ihn frei."""
+    daten = await json_daten(request)
+    aktuell = plan_zum_aendern(request.app)
+    tag = tag_aus(aktuell, daten.get("tag"))
+    gericht = None if daten.get("id") is None else gericht_aus(aktuell, daten["id"])
+    await rechne_neu(request.app, aktuell, aktuell.setze_tag(tag, gericht))
+    await sichere_plan(request.app, aktuell)
+    return web.json_response({"ok": True})
+
+
+async def plan_verschieben(request: web.Request) -> web.Response:
+    daten = await json_daten(request)
+    aktuell = plan_zum_aendern(request.app)
+    richtung = -1 if daten.get("richtung") == -1 else 1
+    aktuell.verschiebe(gericht_aus(aktuell, daten.get("id")), richtung)
+    await sichere_plan(request.app, aktuell)
+    return web.json_response({"ok": True})
+
+
+async def plan_entfernen(request: web.Request) -> web.Response:
+    aktuell = plan_zum_aendern(request.app)
+    aktuell.gerichte.remove(gericht_aus(aktuell, (await json_daten(request)).get("id")))
+    await sichere_plan(request.app, aktuell)
+    return web.json_response({"ok": True})
+
+
+async def plan_rezepte(request: web.Request) -> web.Response:
+    """Rezepte zum Selbstwählen, aus Tandoor und schon gelesenen Cookidoo-Listen."""
+    text = request.query.get("text", "").strip()
+    treffer = [
+        {"id": i, "name": n, "quelle": "Tandoor"}
+        for i, n in await tandoor(request.app[SITZUNG]).suche(text)
+    ]
+    treffer += [
+        {"id": i, "name": r["name"], "quelle": "Cookidoo"}
+        for i, r in lies_gemerkte(request.app).items()
+        if text.casefold() in r["name"].casefold()
+    ]
+    return web.json_response(sorted(treffer, key=lambda t: t["name"].casefold()))
+
+
+async def plan_tauschen(request: web.Request) -> web.Response:
+    """Ersetzt ein Gericht: mit "neu" durch ein bestimmtes, sonst wählt die KI.
+
+    Mit "tag" gilt das nur für diesen Tag, sonst für alle Tage des Gerichts.
+    """
+    app, daten = request.app, await json_daten(request)
+    aktuell = plan_zum_aendern(app)
+    if daten.get("tag") is None:
+        alt = gericht_aus(aktuell, daten.get("id"))
+        tage = list(alt.tage)
+        if not tage:
+            raise TM7Fehler("Dieses Gericht steht an keinem Tag.")
+    else:
+        alt, tage = None, [tag_aus(aktuell, daten["tag"])]
+    try:
+        neu = None if daten.get("neu") is None else kennung(daten["neu"])
+    except (TypeError, ValueError) as e:
+        raise TM7Fehler("Ungültige Anfrage.") from e
+
+    async def setze_ein(gericht: Gericht) -> Wochenplan:
+        betroffen: dict[int | str, Gericht] = {}
+        for tag in tage:
+            betroffen |= {g.id: g for g in aktuell.setze_tag(tag, gericht)}
+        await rechne_neu(app, aktuell, [g for g in betroffen.values() if g.tage])
+        if alt is not None and alt.id != gericht.id:
+            aktuell.gerichte = [g for g in aktuell.gerichte if g.id != alt.id]
+        return aktuell
+
+    if neu is not None and (vorhanden := aktuell.gericht(neu)):
+        await sichere_plan(app, await setze_ein(vorhanden))
+        return web.json_response({"laeuft": False})
+    frage = ki(app[SITZUNG])
+    rezept = None if neu is None else await hole_rezept(app, neu)
+    if rezept is not None and not kochbar([rezept]):
+        raise TM7Fehler("Das Rezept hat keine Zutaten oder keine Zubereitung.")
 
     async def arbeit() -> Wochenplan:
-        weg = {g.id for g in alt.gerichte} | set(alt.abgelehnt)
-        auswahl, _ = await auswahl_fuer(request.app, alt.vorgaben, weg)
-        bleibt = [g.name for g in alt.gerichte if g.id != rezept_id]
-        gerichte: list = []
-        if auswahl:
-            gerichte, _ = await waehle(frage, auswahl, alt.vorgaben, 1, im_plan=bleibt)
-        if not gerichte:
-            raise TM7Fehler("Es gibt kein weiteres passendes Hauptgericht.")
-        neu = [gerichte[0] if g.id == rezept_id else g for g in alt.gerichte]
-        return alt.model_copy(update={"gerichte": neu, "abgelehnt": [*alt.abgelehnt, rezept_id]})
+        bleibt = [g.name for g in aktuell.gerichte if g is not alt]
+        if rezept is not None:
+            try:
+                gerichte, _ = await waehle(
+                    frage, [rezept], aktuell.vorgaben, 1, bleibt, tage=len(tage), festgelegt=True
+                )
+            except TM7Fehler as e:
+                _LOG.warning("Gewähltes Gericht ohne Einschätzung der KI: %s", e)
+                gerichte = []
+            if not gerichte:
+                wahl = Wahl(id=neu, reicht_fuer=max(0.5, portionen_von(rezept)))
+                gerichte = [berechne(rezept, wahl, aktuell.vorgaben, len(tage))]
+        else:
+            weg = {g.id for g in aktuell.gerichte} | set(aktuell.abgelehnt)
+            auswahl, _ = await auswahl_fuer(app, aktuell.vorgaben, weg)
+            gerichte = []
+            if auswahl:
+                gerichte, _ = await waehle(
+                    frage, auswahl, aktuell.vorgaben, 1, bleibt, tage=len(tage)
+                )
+            if not gerichte:
+                raise TM7Fehler("Es gibt kein weiteres passendes Hauptgericht.")
+            if alt is not None:
+                aktuell.abgelehnt.append(alt.id)
+        aktuell.gerichte.append(gerichte[0])
+        return await setze_ein(gerichte[0])
 
-    starte_plan(request.app, arbeit)
+    starte_plan(app, arbeit)
     return web.json_response({"laeuft": True})
 
 
@@ -767,8 +948,9 @@ async def _dienste(app: web.Application):
                 _LOG.warning("Geteilter Link nicht angenommen: %s", e)
 
         ohr = asyncio.create_task(teilen.horche(session, annehmen))
+        sensor = asyncio.create_task(pflege_sensor(app))
         yield
-        aufgaben = [ohr, *app[ZUSTAND].laufend.values(), *app[ZUSTAND].liest.values()]
+        aufgaben = [ohr, sensor, *app[ZUSTAND].laufend.values(), *app[ZUSTAND].liest.values()]
         if app[ZUSTAND].plant:
             aufgaben.append(app[ZUSTAND].plant)
         for aufgabe in aufgaben:
@@ -800,6 +982,10 @@ def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
             web.get("/api/plan", plan),
             web.post("/api/plan", plan_neu),
             web.post("/api/plan/tauschen", plan_tauschen),
+            web.post("/api/plan/tag", plan_tag),
+            web.post("/api/plan/verschieben", plan_verschieben),
+            web.post("/api/plan/entfernen", plan_entfernen),
+            web.get("/api/plan/rezepte", plan_rezepte),
             web.get("/api/schlagwoerter", schlagwoerter),
             web.get("/api/cookidoo/listen", cookidoo_listen),
             web.get("/api/vorrat", vorrat),

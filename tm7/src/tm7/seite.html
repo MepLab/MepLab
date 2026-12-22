@@ -63,6 +63,14 @@ select{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--linie)
 .gericht h3{font-size:1.1rem;line-height:1.3;margin:2px 0 4px}
 .gericht p{margin:0 0 8px}
 label{display:block;margin-bottom:6px}
+.woche li{display:grid;grid-template-columns:92px 1fr;gap:4px 12px;align-items:center;padding:8px 12px 8px 16px;margin:0}
+.woche label{margin:0}
+.woche small{grid-column:2;color:var(--leise);font-size:.875rem}
+.woche .heute{background:var(--geraet)}
+.woche .heute label{font-weight:600}
+dialog{width:min(560px,calc(100vw - 24px));max-height:85vh;border:1px solid var(--linie);border-radius:12px;padding:16px;background:var(--grund);color:var(--text)}
+dialog::backdrop{background:rgb(0 0 0/.5)}
+dialog h2{margin:0 0 4px}
 </style>
 </head>
 <body>
@@ -82,6 +90,7 @@ label{display:block;margin-bottom:6px}
   <div id="neufehler" class="meldung rot" role="alert" hidden></div>
   <div id="eingang"></div>
   <h2>Wochenplan</h2>
+  <div id="heute"></div>
   <div class="knoepfe"><button id="zumplan">Wochenplan öffnen</button></div>
   <h2>Aus Tandoor</h2>
   <form id="suche" role="search">
@@ -137,6 +146,17 @@ label{display:block;margin-bottom:6px}
       <button id="planerstellen" class="haupt">Wochenplan erstellen</button>
     </form>
   </details>
+  <dialog id="planwahl" aria-labelledby="planwahltitel">
+    <h2 id="planwahltitel"></h2>
+    <p class="leise">Aus Tandoor und den Cookidoo-Rezepten, die die App schon kennt.</p>
+    <form id="plansuche" role="search">
+      <input id="plansuchtext" type="search" aria-label="Rezept suchen" placeholder="Rezept suchen">
+      <button>Suchen</button>
+    </form>
+    <div id="planwahlfehler" class="meldung rot" role="alert" hidden></div>
+    <div id="plantreffer"></div>
+    <div class="knoepfe"><button type="button" id="planwahlzu">Abbrechen</button></div>
+  </dialog>
 </section>
 <section id="einkauf" hidden>
   <button id="einkaufzurueck" class="link">Zurück zur Übersicht</button>
@@ -144,6 +164,10 @@ label{display:block;margin-bottom:6px}
   <p class="leise">Rezepte wählen, abhaken, was ihr schon habt, und den Rest an eure Liste senden.</p>
   <div id="einkaufstand" class="meldung gut" role="status" hidden></div>
   <div id="einkauffehler" class="meldung rot" role="alert" hidden></div>
+  <div id="planneuer" class="meldung gelb" hidden>
+    <p>Der Wochenplan hat sich geändert. Diese Liste gehört noch zum alten Stand.</p>
+    <button type="button" id="plananpassen">Liste anpassen</button>
+  </div>
   <h2>1. Rezepte</h2>
   <div id="auswahl"></div>
   <details id="hinzu"><summary>Rezept hinzufügen</summary>
@@ -217,7 +241,22 @@ function kasten(titel, punkte, klasse) {
   return d;
 }
 
+async function ladeHeute() {
+  try {
+    const tage = (await api("plan")).plan?.uebersicht || [], heute = tage.find(t => t.datum === alsDatum(new Date()));
+    const naechster = tage.find(t => t.datum > alsDatum(new Date()) && t.gericht);
+    const zeilen = [];
+    if (heute) zeilen.push(["Heute", heute]);
+    if (naechster) zeilen.push([tagText(naechster.datum, 0), naechster]);
+    $("heute").replaceChildren(...zeilen.map(([tag, t]) => {
+      const p = el("p", tag + ": ");
+      p.append(el("strong", t.gericht || "Nichts geplant"), t.gericht ? (t.kochen ? " (kochen)" : " (vorgekocht)") : "");
+      return p;
+    }));
+  } catch { $("heute").replaceChildren(); }
+}
 async function ladeStart() {
+  ladeHeute();
   try {
     const [status, fertige, neue] = await Promise.all([api("status"), api("rezepte"), api("eingang")]);
     const stand = {liest: "Wird gelesen", bereit: "Bitte prüfen", fehler: "Nicht lesbar"};
@@ -500,12 +539,72 @@ async function ladePlan() {
   $("planinhalt").replaceChildren(...(d.plan ? planAnsicht(d.plan, d.laeuft) : []));
   if (d.laeuft) uhr = setTimeout(ladePlan, 2000);
 }
+async function aenderePlan(pfad, daten) {
+  zeige("planfehler", "");
+  $("planinhalt").querySelectorAll("button,select").forEach(x => { x.disabled = true; });
+  let fehler = "";
+  try { await api("plan/" + pfad, daten); } catch (e) { fehler = e.message; }
+  await ladePlan();
+  if (fehler) { zeige("planfehler", fehler); $("planfehler").scrollIntoView({block: "center"}); }
+}
+let wahlZiel = null, planrunde = 0;
+function waehleSelbst(titel, ziel) {
+  wahlZiel = ziel;
+  $("planwahltitel").textContent = titel; $("plansuchtext").value = "";
+  $("planwahl").showModal(); suchePlanrezept();
+}
+async function suchePlanrezept() {
+  const meine = ++planrunde;
+  zeige("planwahlfehler", "");
+  $("plantreffer").replaceChildren(el("p", "Suche ...", "leise"));
+  try {
+    const t = await api("plan/rezepte?text=" + encodeURIComponent($("plansuchtext").value));
+    if (meine !== planrunde) return;
+    const ul = el("ul", undefined, "liste");
+    for (const r of t) {
+      const li = el("li"), b = knopf("", "", () => { $("planwahl").close(); aenderePlan("tauschen", {...wahlZiel, neu: r.id}); });
+      b.append(el("span", r.name), el("span", r.quelle)); li.append(b); ul.append(li);
+    }
+    $("plantreffer").replaceChildren(t.length ? ul : el("p", "Nichts gefunden.", "leise"));
+  } catch (e) { if (meine === planrunde) { $("plantreffer").replaceChildren(); zeige("planwahlfehler", e.message); } }
+}
+$("plansuche").addEventListener("submit", ev => { ev.preventDefault(); suchePlanrezept(); });
+$("planwahlzu").addEventListener("click", () => $("planwahl").close());
+function wochenliste(p, laeuft) {
+  const ul = el("ul", undefined, "liste woche"), heute = alsDatum(new Date());
+  p.uebersicht.forEach((t, tag) => {
+    const name = tagText(t.datum, 0), li = el("li", undefined, t.datum === heute ? "heute" : ""), l = el("label", name), w = el("select");
+    w.id = "tag-" + tag; l.htmlFor = w.id;
+    const nimm = (wert, text) => { const o = el("option", text); o.value = wert; w.append(o); };
+    p.gerichte.forEach(g => nimm("g" + g.id, g.name));
+    nimm("frei", "Frei"); nimm("selbst", "Anderes Rezept wählen ..."); nimm("ki", "KI etwas vorschlagen lassen");
+    const jetzt = t.id === null ? "frei" : "g" + t.id;
+    w.value = jetzt; w.disabled = laeuft;
+    w.addEventListener("change", () => {
+      const neu = w.value;
+      if (neu === "selbst") { w.value = jetzt; waehleSelbst("Gericht für " + name, {tag}); }
+      else if (neu === "ki") aenderePlan("tauschen", {tag});
+      else aenderePlan("tag", {tag, id: neu === "frei" ? null : p.gerichte.find(g => "g" + g.id === neu).id});
+    });
+    li.append(l, w);
+    if (t.id !== null) li.append(el("small", t.kochen ? "Kochen" : "Vorgekocht"));
+    ul.append(li);
+  });
+  return ul;
+}
 function planAnsicht(p, laeuft) {
-  const teile = [], v = p.vorgaben;
+  const teile = [], v = p.vorgaben, geplant = p.gerichte.filter(g => g.tage.length);
   if (p.hinweis) teile.push(kasten("Hinweis", [p.hinweis], "gelb"));
+  teile.push(el("h2", "Übersicht"), wochenliste(p, laeuft), el("h2", "Gerichte"));
   p.gerichte.forEach((g, i) => {
     const d = el("div", undefined, "gericht"), k = el("div", undefined, "knoepfe");
-    const tage = Array.from({length: v.tage}, (_, t) => tagText(v.beginn, i * v.tage + t));
+    if (!g.tage.length) {
+      d.append(el("span", "Ohne Tag", "leise"), el("h3", g.name), el("p", "Wähl das Gericht oben bei einem Tag aus oder nimm es aus dem Plan.", "leise"));
+      k.append(knopf("Aus dem Plan nehmen", "", () => aenderePlan("entfernen", {id: g.id})));
+      if (laeuft) k.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      d.append(k); teile.push(d); return;
+    }
+    const tage = g.tage.map(t => tagText(v.beginn, t));
     d.append(el("span", tage.join(" und "), "leise"), el("h3", g.name),
       el("p", [`${kommazahl(g.portionen)} ${g.portionen === 1 ? "Portion" : "Portionen"} kochen`, g.minuten && `laut Rezept ${g.minuten} Min.`].filter(Boolean).join(", ")));
     if (g.grund) d.append(el("p", g.grund));
@@ -526,21 +625,19 @@ function planAnsicht(p, laeuft) {
       }
       location.hash = g.id;
     }));
-    k.append(knopf("Anderes Gericht", "", async b => {
-      b.disabled = true; zeige("planfehler", "");
-      try { await api("plan/tauschen", {id: g.id}); await ladePlan(); scrollTo(0, 0); }
-      catch (e) { zeige("planfehler", e.message); $("planfehler").scrollIntoView({block: "center"}); b.disabled = false; }
-    }));
+    k.append(knopf("KI-Vorschlag statt diesem", "", async () => { await aenderePlan("tauschen", {id: g.id}); scrollTo(0, 0); }),
+      knopf("Selbst ersetzen", "", () => waehleSelbst("Statt " + g.name, {id: g.id})));
+    if (i > 0) k.append(knopf("Früher kochen", "", () => aenderePlan("verschieben", {id: g.id, richtung: -1})));
+    if (i < geplant.length - 1) k.append(knopf("Später kochen", "", () => aenderePlan("verschieben", {id: g.id, richtung: 1})));
     if (laeuft) k.querySelectorAll("button").forEach(b => { b.disabled = true; });
     d.append(k); teile.push(d);
   });
   const kauf = el("div", undefined, "knoepfe");
   const b = knopf("Einkaufsliste dazu erstellen", "haupt", () => {
-    wahl = p.gerichte.map(g => ({id: g.id, name: g.name, portionen: g.portionen}));
-    haken = {}; genannt = p.gerichte.flatMap(g => g.nutzt);
-    merke(); location.hash = "einkauf";
+    wahl = []; haken = {}; ausPlan = [];
+    nimmPlan(p); location.hash = "einkauf";
   });
-  b.disabled = laeuft; kauf.append(b); teile.push(kauf);
+  b.disabled = laeuft || !geplant.length; kauf.append(b); teile.push(kauf);
   return teile;
 }
 $("planform").addEventListener("submit", async ev => {
@@ -558,9 +655,29 @@ $("zumplan").addEventListener("click", () => { location.hash = "wochenplan"; });
 $("planzurueck").addEventListener("click", () => { location.hash = ""; });
 
 // Einkauf: Auswahl und Haken bleiben auf diesem Gerät, auch wenn die Seite neu lädt.
-let wahl = [], haken = {}, genannt = [], postenliste = [], runde = 0;
-try { ({wahl, haken, genannt} = {wahl, haken, genannt, ...JSON.parse(localStorage.getItem("tm7-einkauf") || "{}")}); } catch { /* leer beginnen */ }
-function merke() { try { localStorage.setItem("tm7-einkauf", JSON.stringify({wahl, haken, genannt})); } catch { /* nur ohne Gedächtnis */ } }
+let wahl = [], haken = {}, genannt = [], ausPlan = [], planGerichte = null, postenliste = [], runde = 0;
+try { ({wahl, haken, genannt, ausPlan} = {wahl, haken, genannt, ausPlan, ...JSON.parse(localStorage.getItem("tm7-einkauf") || "{}")}); } catch { /* leer beginnen */ }
+function merke() { try { localStorage.setItem("tm7-einkauf", JSON.stringify({wahl, haken, genannt, ausPlan})); } catch { /* nur ohne Gedächtnis */ } }
+// ausPlan merkt sich, welche Gerichte mit wie vielen Portionen aus dem Wochenplan kamen.
+function planKern(p) { return p.gerichte.filter(g => g.tage.length).map(g => ({id: g.id, name: g.name, portionen: g.portionen})); }
+function nimmPlan(p) {
+  const kern = planKern(p), selbst = wahl.filter(r => !ausPlan.some(x => x.id === r.id) && !kern.some(x => x.id === r.id));
+  wahl = [...kern.map(x => ({...x})), ...selbst];
+  ausPlan = kern; genannt = p.gerichte.filter(g => g.tage.length).flatMap(g => g.nutzt);
+  merke();
+}
+async function pruefePlan() {
+  $("planneuer").hidden = true;
+  if (!ausPlan.length) return;
+  const d = await api("plan");
+  if (d.laeuft || !d.plan) return;
+  planGerichte = d.plan;
+  const als = kern => JSON.stringify(kern.map(x => [String(x.id), x.portionen]).sort());
+  $("planneuer").hidden = als(planKern(d.plan)) === als(ausPlan);
+}
+$("plananpassen").addEventListener("click", () => {
+  nimmPlan(planGerichte); $("planneuer").hidden = true; zeigeAuswahl(); ladePosten();
+});
 function nimmRezept(id, name) {
   if (!wahl.some(r => r.id === id)) wahl.push({id, name, portionen: null});
   merke();
@@ -581,7 +698,7 @@ function zeigeAuswahl() {
     weg.type = "button"; weg.style.width = "auto"; weg.setAttribute("aria-label", r.name + " entfernen");
     weg.addEventListener("click", () => {
       wahl = wahl.filter(x => x !== r);
-      if (!wahl.length) { haken = {}; genannt = []; }
+      if (!wahl.length) { haken = {}; genannt = []; ausPlan = []; }
       merke(); zeigeAuswahl(); ladePosten();
     });
     li.append(el("span", r.name), l, weg); ul.append(li);
@@ -622,7 +739,7 @@ function zaehle() {
 }
 async function ladeEinkauf() {
   zeigeAuswahl();
-  const teile = [ladePosten(), sucheEinkauf()];
+  const teile = [ladePosten(), sucheEinkauf(), pruefePlan().catch(() => {})];
   teile.push(api("vorrat").then(v => { $("vorrat").value = v.text; }).catch(() => {}));
   teile.push(api("einkauf/listen").then(listen => {
     const bisher = $("ziel").value;
@@ -678,7 +795,7 @@ $("einkaufsenden").addEventListener("click", async () => {
       zeige("einkauffehler", `${n} von ${offenePosten.length} eingetragen und hier abgehakt. ${d.fehler}`);
     } else {
       zeige("einkaufstand", `${n} ${n === 1 ? "Zutat steht" : "Zutaten stehen"} jetzt auf „${$("ziel").selectedOptions[0].textContent}“.`);
-      wahl = []; haken = {}; genannt = []; postenliste = [];
+      wahl = []; haken = {}; genannt = []; ausPlan = []; postenliste = [];
       merke(); zeigeAuswahl(); ladePosten();
     }
     scrollTo(0, 0);

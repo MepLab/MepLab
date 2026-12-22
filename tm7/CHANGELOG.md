@@ -1,3 +1,11 @@
+# 0.6.0
+
+- Der Wochenplan zeigt oben eine Übersicht nach Tagen. Je Tag lässt sich das Gericht ändern, frei
+  lassen, selbst wählen oder von der KI vorschlagen. Die Portionen rechnet die App neu.
+- Gerichte früher oder später kochen, sie tauschen dann die Tage.
+- Die Einkaufsliste meldet, wenn sich der Plan geändert hat, und lässt sich anpassen.
+- Startseite und der Sensor „sensor.tm7_wochenplan“ zeigen, was es heute gibt.
+
 # 0.5.1
 
 - Der Wochenplan übernimmt bei Cookidoo-Originalen die Portionen aus dem Rezept.

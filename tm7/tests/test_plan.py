@@ -11,7 +11,7 @@ from tm7 import web as tm7_web
 from tm7.cookidoo import CookidooZugang, wie_tandoor
 from tm7.dienste import lade
 from tm7.fehler import TM7Fehler
-from tm7.plan import Vorgaben, Wahl, berechne, waehle
+from tm7.plan import Gericht, Vorgaben, Wahl, Wochenplan, berechne, lagerhinweis, waehle
 from tm7.tandoor import Tandoor, lese_rezept
 
 VORGABEN = Vorgaben(beginn=date(2026, 1, 5), kleinkinder=1)
@@ -43,7 +43,7 @@ ORIGINAL = wie_tandoor(COOKIDOO, "https://cookidoo.de/recipes/recipe/de-DE/r7")
 
 
 def test_mengen_fuer_alle_tage():
-    assert VORGABEN.esser == 5
+    assert VORGABEN.pro_tag == 2.5
     g = berechne(TANDOOR, Wahl(id=42, reicht_fuer=4, nutzt=["zwiebel", "Lauch"]), VORGABEN)
     assert (g.portionen, g.nutzt, g.hinweise) == (5, ["Zwiebel"], [])
     # Ein importiertes Rezept ohne Portionsangabe steht mit 1 Portion in Tandoor.
@@ -204,3 +204,96 @@ def test_umwandlung_fuer_mehr_portionen(tmp_path, monkeypatch):
     # Die geprüften Schritte sind die Grundlage, nur die Menge ändert sich.
     assert gesendet[-1][-2]["role"] == "assistant"
     assert "6 statt 4 Portionen" in gesendet[-1][-1]["content"]
+
+
+def gericht(nummer, tage=()):
+    return Gericht(id=nummer, name=str(nummer), portionen=5, tage=list(tage), wahl=WAHL)
+
+
+WAHL = Wahl(id=1, reicht_fuer=4)
+
+
+def tage(plan):
+    return {g.id: g.tage for g in plan.gerichte}
+
+
+def test_tage_belegen_und_verschieben():
+    plan = Wochenplan(
+        vorgaben=VORGABEN, gerichte=[gericht(1, [0, 1]), gericht(2, [2, 3]), gericht(3, [4, 5])]
+    )
+    plan.verschiebe(plan.gericht(1), 1)
+    assert tage(plan) == {2: [0, 1], 1: [2, 3], 3: [4, 5]}
+    assert [g.id for g in plan.setze_tag(1, plan.gericht(3))] == [2, 3]
+    assert tage(plan) == {2: [0], 3: [1, 4, 5], 1: [2, 3]}
+    assert "4 Tage" in lagerhinweis(plan.gericht(3)) and lagerhinweis(plan.gericht(1)) is None
+    # Verschieben behält, wie viele Tage ein Gericht reicht.
+    plan.verschiebe(plan.gericht(3), -1)
+    assert tage(plan) == {3: [0, 1, 4], 2: [5], 1: [2, 3]}
+    assert sorted(t for g in plan.gerichte for t in g.tage) == list(range(6))
+    plan.setze_tag(plan.gericht(2).tage[0], None)
+    assert plan.gerichte[-1].id == 2 and plan.gericht(2).tage == []
+    assert [t["gericht"] for t in plan.uebersicht()].count(None) == 1
+    assert sum(t["kochen"] for t in plan.uebersicht()) == 2
+
+
+def test_alter_plan_bekommt_tage():
+    alt = {"id": 1, "name": "a", "portionen": 5}
+    plan = Wochenplan.model_validate(
+        {"vorgaben": VORGABEN.model_dump(), "gerichte": [alt, {**alt, "id": 2}]}
+    )
+    assert tage(plan) == {1: [0, 1], 2: [2, 3]}
+
+
+def test_plan_von_hand_aendern(tmp_path, monkeypatch):
+    ordner = tmp_path / "rezepte"
+    ordner.mkdir()
+
+    async def cookidoo(*_):
+        return ["r7"], {"r7": ORIGINAL}
+
+    async def daten(_self, _nummer):
+        return TANDOOR
+
+    async def suche(_self, _text=""):
+        return [(42, "Kürbissuppe")]
+
+    plan_umgebung(monkeypatch, cookidoo)
+    monkeypatch.setattr(Tandoor, "daten", daten)
+    monkeypatch.setattr(Tandoor, "suche", suche)
+    antwort = {"gerichte": [{"id": "r7", "reicht_fuer": 4}]}
+
+    async def ablauf(client):
+        async def sende(pfad, status=200, **angaben):
+            r = await client.post("/api/plan/" + pfad, json=angaben, headers=KOPF)
+            assert r.status == status, await r.text()
+            return (await fertig(client))["plan"]
+
+        await sende("tag", 400, tag=0, id=None)  # noch kein Plan
+        await client.post("/api/plan", json={**ANGABEN, "anzahl": 2}, headers=KOPF)
+        plan = (await fertig(client))["plan"]
+        assert plan["gerichte"][0]["tage"] == [0, 1]
+        treffer = await (await client.get("/api/plan/rezepte?text=")).json()
+        assert [t["id"] for t in treffer] == [42, "r7"]
+
+        # Ein selbst gewähltes Gericht nur für einen Tag. Die KI beurteilt es nur.
+        antwort["gerichte"] = [{"id": 42, "reicht_fuer": 4}]
+        plan = await sende("tauschen", tag=1, neu=42)
+        assert [(g["id"], g["tage"], g["portionen"]) for g in plan["gerichte"]] == [
+            ("r7", [0], 4),
+            (42, [1], 2.5),
+        ]
+        # Mehr Tage, mehr Portionen, ohne die KI zu fragen.
+        plan = await sende("tag", tag=2, id=42)
+        assert plan["gerichte"][1]["portionen"] == 5
+        assert [t["id"] for t in plan["uebersicht"]] == ["r7", 42, 42, None]
+        plan = await sende("verschieben", id=42, richtung=-1)
+        assert [(g["id"], g["tage"]) for g in plan["gerichte"]] == [(42, [0, 1]), ("r7", [2])]
+        await sende("verschieben", 400, id=42, richtung=-1)
+        await sende("tag", 400, tag=9, id=42)
+        # Ein Gericht, das schon im Plan steht, übernimmt die Tage des anderen.
+        plan = await sende("tauschen", id="r7", neu=42)
+        assert [(g["id"], g["tage"]) for g in plan["gerichte"]] == [(42, [0, 1, 2])]
+        plan = await sende("entfernen", id=42)
+        assert plan["gerichte"] == []
+
+    starte(ablauf, ordner, monkeypatch, antwort=antwort)
