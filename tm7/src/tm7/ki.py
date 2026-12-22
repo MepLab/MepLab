@@ -99,8 +99,16 @@ def eingabe(original: Original) -> str:
     )
 
 
-async def wandle_um(original: Original, frage: Frage, versuche: int = 3) -> Vorschlag:
+async def wandle_um(
+    original: Original,
+    frage: Frage,
+    versuche: int = 3,
+    bisher: Vorschlag | None = None,
+    wunsch: str = "",
+) -> Vorschlag:
     """Fragt die KI und lässt sie Regelverstöße korrigieren.
+
+    Mit ``bisher`` und ``wunsch`` überarbeitet sie einen vorhandenen Vorschlag.
 
     Bleiben nach dem letzten Versuch Verstöße, wird der Vorschlag trotzdem
     zurückgegeben, damit man ihn ansehen kann. Hochladen lässt er sich nicht.
@@ -109,6 +117,15 @@ async def wandle_um(original: Original, frage: Frage, versuche: int = 3) -> Vors
         {"role": "system", "content": ANWEISUNG},
         {"role": "user", "content": eingabe(original)},
     ]
+    if bisher is not None and wunsch:
+        nachrichten += [
+            {"role": "assistant", "content": bisher.model_dump_json()},
+            {
+                "role": "user",
+                "content": f"Überarbeite das Rezept nach diesem Wunsch: {wunsch}\n"
+                "Alle Regeln gelten weiter. Gib das vollständige JSON erneut aus.",
+            },
+        ]
     letzter: Vorschlag | None = None
     for _ in range(versuche):
         antwort = await frage(nachrichten)

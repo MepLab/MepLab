@@ -1,0 +1,36 @@
+# TM7-Rezepte
+
+Sucht Rezepte in eurem Tandoor, lässt sie von einer KI für den Thermomix TM7 umwandeln, prüft sie
+mit festen Regeln und legt sie nach eurer Freigabe in Cookidoo unter „Meine Kreationen“ an.
+
+## Einrichten
+
+1. Reiter **Konfiguration** öffnen und die Zugänge eintragen.
+2. Speichern und die App neu starten.
+3. **Benutzeroberfläche öffnen**. Fehlt noch etwas, steht es oben auf der Seite.
+
+Adressen für **KI-Adresse** (OpenAI-kompatible Schnittstelle):
+
+| Anbieter | Adresse |
+| --- | --- |
+| OpenAI | `https://api.openai.com/v1` |
+| Anthropic | `https://api.anthropic.com/v1` |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| OpenRouter | `https://openrouter.ai/api/v1` |
+| Ollama im Heimnetz | `http://<Adresse>:11434/v1` |
+
+Ein Chat-Abo reicht nicht, ihr braucht einen API-Schlüssel. Abgerechnet wird nach Verbrauch.
+
+## Was die App darf und was nicht
+
+- Tandoor liest sie nur.
+- In Cookidoo legt sie nur etwas an oder ändert es, wenn ihr auf den Knopf drückt. Sie löscht dort
+  nichts.
+- Der Rezepttext geht zur Umwandlung an den eingetragenen KI-Anbieter.
+- Alle angemeldeten Nutzer eures Home Assistant können die App öffnen.
+- Zugangsdaten liegen in den Einstellungen der App und damit auch in Home-Assistant-Backups.
+
+Die Prüfregeln erkennen unzulässige Einstellungen und vergessene Zutaten, aber keine falschen
+Garzeiten. Lest jedes Rezept vor dem Kochen.
+
+Cookidoo hat keine öffentliche Schnittstelle. Der Zugriff ist inoffiziell und kann ausfallen.

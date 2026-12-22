@@ -1,5 +1,6 @@
 """Einstellungen aus der Umgebung und einer optionalen .env-Datei."""
 
+import json
 import os
 from pathlib import Path
 
@@ -24,9 +25,18 @@ def lade_env(pfad: Path = Path(".env")) -> None:
 def pflicht(name: str) -> str:
     wert = os.environ.get(name, "").strip()
     if not wert:
-        raise TM7Fehler(f"Die Einstellung {name} fehlt. Bitte in der Datei .env eintragen.")
+        raise TM7Fehler(f"Die Einstellung {name} fehlt. Bitte in den Einstellungen eintragen.")
     return wert
 
 
 def optional(name: str, standard: str = "") -> str:
     return os.environ.get(name, "").strip() or standard
+
+
+def lade_app_optionen(pfad: Path) -> None:
+    """Übernimmt die Einstellungen der Home-Assistant-App (options.json)."""
+    if not pfad.is_file():
+        return
+    for name, wert in json.loads(pfad.read_text(encoding="utf-8")).items():
+        if wert is not None:
+            os.environ[name.upper()] = str(wert)

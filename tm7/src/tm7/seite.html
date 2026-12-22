@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TM7-Rezepte</title>
+<style>
+:root{--grund:#f5f6f4;--karte:#fff;--text:#1d2420;--leise:#5d6862;--linie:#dbe0dc;--akzent:#0b6b4a;--auf-akzent:#fff;--geraet:#e3f1ea;--rot:#a5281b;--rot-grund:#fbe9e6;--gelb:#7a5200;--gelb-grund:#fdf2d8}
+@media (prefers-color-scheme:dark){:root{--grund:#131714;--karte:#1d231f;--text:#e8ede9;--leise:#a0aca4;--linie:#343d37;--akzent:#5cc79b;--auf-akzent:#08251a;--geraet:#1f3b2f;--rot:#ff9c8f;--rot-grund:#3d1d19;--gelb:#f3c969;--gelb-grund:#382c10}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--grund);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:20px 16px 64px}
+h1{font-size:1.5rem;line-height:1.25;margin:0 0 4px;overflow-wrap:anywhere}
+h2{font-size:1.05rem;margin:28px 0 8px}
+p{margin:0 0 12px}
+.leise{color:var(--leise)}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--linie);background:var(--karte);cursor:pointer}
+button.haupt{background:var(--akzent);border-color:var(--akzent);color:var(--auf-akzent);font-weight:600}
+button.link{border:0;background:none;padding:8px 0;color:var(--akzent)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--akzent);outline-offset:2px}
+input,textarea{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--linie);border-radius:8px;background:var(--karte)}
+form{display:flex;gap:8px;margin:16px 0}
+form input{min-width:0;flex:1}
+.liste{list-style:none;margin:0;padding:0;background:var(--karte);border:1px solid var(--linie);border-radius:10px}
+.liste li+li{border-top:1px solid var(--linie)}
+.liste button{width:100%;border:0;background:none;text-align:left;display:flex;justify-content:space-between;gap:16px;align-items:center;padding:12px 16px}
+.liste span:first-child{overflow-wrap:anywhere}
+.liste span+span{flex:none;font-size:.875rem;color:var(--leise)}
+.meldung{border-radius:8px;padding:12px 16px;margin:16px 0;overflow-wrap:anywhere}
+.meldung ul{margin:4px 0 0;padding-left:20px}
+.rot{color:var(--rot);background:var(--rot-grund)}
+.gelb{color:var(--gelb);background:var(--gelb-grund)}
+.gut{background:var(--geraet)}
+.schritte{margin:0;padding:0;list-style:none;counter-reset:s}
+.schritte li{counter-increment:s;display:grid;grid-template-columns:28px 1fr;padding:12px 0;border-top:1px solid var(--linie)}
+.schritte li::before{content:counter(s);font-weight:600;color:var(--leise)}
+.geraet{background:var(--geraet);border-radius:5px;padding:2px 7px;font-weight:600;overflow-wrap:anywhere;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.zutaten{padding-left:20px;margin:0}
+.knoepfe{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+details{margin-top:24px;border-top:1px solid var(--linie);padding-top:12px}
+summary{cursor:pointer;min-height:32px;font-weight:600}
+pre{white-space:pre-wrap;font:inherit;margin:8px 0}
+label{display:block;margin-bottom:6px}
+</style>
+</head>
+<body>
+<main>
+<section id="start">
+  <h1>TM7-Rezepte</h1>
+  <p class="leise">Rezept aus Tandoor wählen, umwandeln, prüfen und an Cookidoo senden.</p>
+  <div id="einrichten" class="meldung gelb" hidden></div>
+  <form id="suche" role="search">
+    <input id="suchtext" type="search" aria-label="Rezept in Tandoor suchen" placeholder="Rezept in Tandoor suchen">
+    <button class="haupt">Suchen</button>
+  </form>
+  <div id="startfehler" class="meldung rot" role="alert" hidden></div>
+  <div id="treffer"></div>
+  <h2>Umgewandelte Rezepte</h2>
+  <div id="fertige"></div>
+  <div class="knoepfe"><button id="anmeldung" class="link">Cookidoo-Anmeldung testen</button></div>
+  <p id="anmeldetext" role="status"></p>
+</section>
+<section id="detail" hidden>
+  <button id="zurueck" class="link">Zurück zur Übersicht</button>
+  <h1 id="name" tabindex="-1"></h1>
+  <p id="eckdaten" class="leise"></p>
+  <div id="stand" class="meldung gut" role="status" hidden></div>
+  <div id="fehler" class="meldung rot" role="alert" hidden></div>
+  <div id="inhalt"></div>
+</section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let offen = null, uhr = null, wartete = false;
+
+function el(art, text, klasse) {
+  const e = document.createElement(art);
+  if (text !== undefined) e.textContent = text;
+  if (klasse) e.className = klasse;
+  return e;
+}
+function knopf(text, klasse, aktion) {
+  const b = el("button", text, klasse);
+  b.type = "button";
+  b.addEventListener("click", () => aktion(b));
+  return b;
+}
+function zeige(id, text) { $(id).textContent = text || ""; $(id).hidden = !text; }
+
+async function api(pfad, daten) {
+  const wahl = daten === undefined ? {} :
+    {method: "POST", headers: {"X-TM7": "1", "Content-Type": "application/json"}, body: JSON.stringify(daten)};
+  let antwort;
+  try { antwort = await fetch("api/" + pfad, wahl); }
+  catch { throw new Error("Die App antwortet nicht. Läuft sie noch?"); }
+  const inhalt = await antwort.json().catch(() => null);
+  if (!antwort.ok || inhalt === null) throw new Error(inhalt?.fehler || `Die App meldet Fehler ${antwort.status}.`);
+  return inhalt;
+}
+function liste(eintraege, zusatz) {
+  const ul = el("ul", undefined, "liste");
+  for (const r of eintraege) {
+    const b = knopf("", "", () => { location.hash = r.id; });
+    b.append(el("span", r.name), el("span", zusatz(r)));
+    const li = el("li"); li.append(b); ul.append(li);
+  }
+  return ul;
+}
+function kasten(titel, punkte, klasse) {
+  const d = el("div", undefined, "meldung " + klasse), ul = el("ul");
+  d.append(el("strong", titel), ul);
+  punkte.forEach(p => ul.append(el("li", p)));
+  return d;
+}
+
+async function ladeStart() {
+  try {
+    const [status, fertige] = await Promise.all([api("status"), api("rezepte")]);
+    zeige("einrichten", status.fehlt.length &&
+      `Noch nicht eingerichtet: ${status.fehlt.join(", ")}. Bitte in den Einstellungen der App eintragen und die App neu starten.`);
+    $("fertige").replaceChildren(fertige.length
+      ? liste(fertige, r => r.fehler ? "Fehler prüfen" : r.cookidoo ? "In Cookidoo" : "Bereit zum Prüfen")
+      : el("p", "Noch keine. Such oben ein Rezept und wandle es um.", "leise"));
+  } catch (e) { zeige("startfehler", e.message); }
+}
+$("suche").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  zeige("startfehler", "");
+  $("treffer").replaceChildren(el("p", "Suche in Tandoor ...", "leise"));
+  try {
+    const t = await api("suche?text=" + encodeURIComponent($("suchtext").value));
+    $("treffer").replaceChildren(t.length ? liste(t, () => "Öffnen") : el("p", "Nichts gefunden.", "leise"));
+    t.forEach(r => namen.set(r.id, r.name));
+  } catch (e) { $("treffer").replaceChildren(); zeige("startfehler", e.message); }
+});
+const namen = new Map();
+$("anmeldung").addEventListener("click", async () => {
+  $("anmeldung").disabled = true;
+  $("anmeldetext").textContent = "Anmeldung läuft ...";
+  try { await api("anmeldung", {}); $("anmeldetext").textContent = "Die Anmeldung bei Cookidoo funktioniert."; }
+  catch (e) { $("anmeldetext").textContent = e.message; }
+  $("anmeldung").disabled = false;
+});
+$("zurueck").addEventListener("click", () => { location.hash = ""; });
+
+async function ladeDetail(id) {
+  clearTimeout(uhr);
+  let d;
+  try { d = await api("rezepte/" + id); }
+  catch (e) { if (offen === id) zeige("fehler", e.message); return; }
+  if (offen !== id) return;
+  const r = d.rezept;
+  $("name").textContent = r?.name || namen.get(id) || "Rezept " + id;
+  $("eckdaten").textContent = r ? `${r.portionen} Portionen, ${r.arbeitszeit} Min. Arbeit, ${r.gesamtzeit} Min. gesamt` : "";
+  zeige("fehler", d.meldung);
+  if (d.laeuft) {
+    wartete = true;
+    zeige("stand", "Die KI wandelt das Rezept um. Das kann einige Minuten dauern, du kannst die Seite verlassen.");
+    $("inhalt").replaceChildren();
+    uhr = setTimeout(() => ladeDetail(id), 3000);
+    return;
+  }
+  if (wartete) { zeige("stand", ""); wartete = false; }
+  $("inhalt").replaceChildren(...(r ? rezeptAnsicht(id, r) : [
+    el("p", "Dieses Rezept ist noch nicht für den TM7 umgewandelt."),
+    knopf("Für den TM7 umwandeln", "haupt", b => umwandeln(id, "", b)),
+  ]));
+}
+async function umwandeln(id, wunsch, b) {
+  b.disabled = true;
+  zeige("stand", ""); zeige("fehler", "");
+  try { await api(`rezepte/${id}/umwandeln`, {wunsch}); ladeDetail(id); }
+  catch (e) { zeige("fehler", e.message); b.disabled = false; }
+}
+function rezeptAnsicht(id, r) {
+  const teile = [];
+  if (r.fehler.length) teile.push(kasten("Muss korrigiert werden", r.fehler, "rot"));
+  if (r.warnungen.length) teile.push(kasten("Bitte prüfen", r.warnungen, "gelb"));
+  const zutaten = el("ul", undefined, "zutaten");
+  r.zutaten.forEach(z => zutaten.append(el("li", z)));
+  const schritte = el("ol", undefined, "schritte");
+  for (const s of r.schritte) {
+    const li = el("li"), div = el("div");
+    div.append(s.teile[0]);
+    if (s.einstellung) div.append(el("span", s.einstellung, "geraet"), s.teile[1] ?? "");
+    li.append(div); schritte.append(li);
+  }
+  teile.push(el("h2", "Zutaten"), zutaten, el("h2", "Schritte am TM7"), schritte);
+  if (r.hinweise.length) teile.push(kasten("Hinweise", r.hinweise, "gut"));
+
+  teile.push(el("h2", "An Cookidoo senden"));
+  if (r.fehler.length) teile.push(el("p", "Erst möglich, wenn die Fehler oben behoben sind."));
+  else teile.push(sendebereich(id, r.cookidoo));
+
+  teile.push(el("h2", "Etwas ändern"));
+  const feld = el("textarea"), schild = el("label", "Was soll die KI anders machen?");
+  feld.id = "wunsch"; feld.rows = 3; feld.maxLength = 1000; schild.htmlFor = "wunsch";
+  feld.placeholder = "Zum Beispiel: Zwiebeln 5 Minuten anbraten";
+  const k = el("div", undefined, "knoepfe");
+  k.append(knopf("Neu umwandeln", "", b => umwandeln(id, feld.value, b)));
+  teile.push(schild, feld, k);
+
+  const original = el("details");
+  original.append(el("summary", "Original aus Tandoor"), ...r.original.map(s => el("pre", s)));
+  const weg = el("details");
+  weg.append(el("summary", "Aus dieser App entfernen"),
+    el("p", "Tandoor und Cookidoo bleiben unverändert."),
+    knopf("Umwandlung entfernen", "", async b => {
+      b.disabled = true;
+      try { await api(`rezepte/${id}/loeschen`, {}); location.hash = ""; }
+      catch (e) { zeige("fehler", e.message); b.disabled = false; }
+    }));
+  teile.push(original, weg);
+  return teile;
+}
+function sendebereich(id, vorhanden) {
+  const d = el("div"), k = el("div", undefined, "knoepfe");
+  async function senden(neu, b) {
+    k.querySelectorAll("button").forEach(x => { x.disabled = true; });
+    const alt = b.textContent;
+    b.textContent = "Wird gesendet ...";
+    zeige("fehler", "");
+    try {
+      await api(`rezepte/${id}/hochladen`, {neu});
+      if (offen !== id) return;
+      await ladeDetail(id);
+      zeige("stand", "Gesendet. Das Rezept steht in Cookidoo unter „Meine Kreationen“.");
+      $("stand").scrollIntoView({block: "center"});
+    } catch (e) {
+      zeige("fehler", e.message);
+      $("fehler").scrollIntoView({block: "center"});
+      b.textContent = alt;
+      k.querySelectorAll("button").forEach(x => { x.disabled = false; });
+    }
+  }
+  d.append(el("p", vorhanden
+    ? "Das Rezept liegt schon in Cookidoo. Aktualisieren überschreibt die Fassung dort."
+    : "Hast du Mengen, Garzeiten und Temperaturen geprüft? Dann leg das Rezept in Cookidoo an."), k);
+  k.append(knopf(vorhanden ? "In Cookidoo aktualisieren" : "Geprüft, in Cookidoo anlegen", "haupt", b => senden(false, b)));
+  if (vorhanden) k.append(knopf("Als weiteres Rezept anlegen", "", b => senden(true, b)));
+  return d;
+}
+function wechsel() {
+  clearTimeout(uhr);
+  offen = Number(location.hash.slice(1)) || null;
+  $("start").hidden = offen !== null;
+  $("detail").hidden = offen === null;
+  if (offen === null) return ladeStart();
+  $("name").textContent = namen.get(offen) || "";
+  $("eckdaten").textContent = "";
+  $("inhalt").replaceChildren();
+  zeige("stand", ""); zeige("fehler", "");
+  scrollTo(0, 0);
+  ladeDetail(offen).then(() => $("name").focus({preventScroll: true}));
+}
+addEventListener("hashchange", wechsel);
+wechsel();
+</script>
+</body>
+</html>

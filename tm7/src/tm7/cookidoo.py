@@ -13,6 +13,7 @@ from cookidoo_api import (
     CookidooModeAnnotation,
     CookidooTemperatureSetting,
     CookidooTTSAnnotation,
+    CookidooUpdateCustomRecipe,
     ThermomixBrowningPower,
     ThermomixDirection,
     ThermomixMachineType,
@@ -141,3 +142,29 @@ async def lege_an(datei: Rezeptdatei, email: str, passwort: str, land: str, spra
             return (await cookidoo.create_custom_recipe(rezept)).id
         except (CookidooException, aiohttp.ClientError, TimeoutError) as e:
             raise _fehler(e) from e
+
+
+async def aktualisiere(
+    datei: Rezeptdatei, email: str, passwort: str, land: str, sprache: str
+) -> str:
+    """Überschreibt das früher angelegte Rezept. Ein Foto darin bleibt erhalten."""
+    if datei.cookidoo_id is None:
+        raise TM7Fehler("Das Rezept liegt noch nicht in Cookidoo.")
+    neu = cookidoo_rezept(datei)
+    aenderung = CookidooUpdateCustomRecipe(
+        name=neu.name,
+        ingredients=neu.ingredients,
+        instructions=neu.instructions,
+        serving_size=neu.serving_size,
+        total_time=neu.total_time,
+        active_time=neu.active_time,
+        tools=neu.tools,
+        hints=neu.hints,
+    )
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as session:
+        try:
+            cookidoo = await _angemeldet(session, email, passwort, land, sprache)
+            await cookidoo.update_custom_recipe(datei.cookidoo_id, aenderung)
+        except (CookidooException, aiohttp.ClientError, TimeoutError, ValueError) as e:
+            raise _fehler(e) from e
+    return datei.cookidoo_id
