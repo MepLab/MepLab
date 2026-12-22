@@ -1,12 +1,13 @@
 [project]
 name = "tm7"
-version = "0.2.3"
+version = "0.3.0"
 description = "Wandelt Tandoor-Rezepte in geführte TM7-Rezepte für Cookidoo um"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "aiohttp~=3.13",
     "cookidoo-api==0.19.0",
+    "pillow~=12.0",
     "pydantic~=2.9",
 ]
 

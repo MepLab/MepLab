@@ -1,8 +1,11 @@
 """Geprüfte Rezepte als eigene Rezepte in Cookidoo anlegen."""
 
 import asyncio
+import json
 import logging
+import time
 from contextlib import suppress
+from io import BytesIO
 from typing import Any
 
 import aiohttp
@@ -27,6 +30,7 @@ from cookidoo_api import (
     ThermomixSteamingAccessory,
     get_localization_options,
 )
+from PIL import Image, ImageOps
 from yarl import URL
 
 from .anzeige import einstellung_text, schritt_text
@@ -51,6 +55,12 @@ WARTEZEITEN = (2.5, 1, 1, 2, 2, 3)
 # Cookidoo erlaubt etwa zehn Anfragen je Minute.
 PAUSE_BEI_ANDRANG = 20
 VERSUCHE_BEI_ANDRANG = 4
+# Fotos liegen bei Cloudinary. Cookidoo unterschreibt das Hochladen, der Schlüssel ist öffentlich
+# und steht so auch in der Cookidoo-Webseite.
+BILD_ZIEL = "https://api-eu.cloudinary.com/v1_1/vorwerk-users-gc/image/upload"
+BILD_SCHLUESSEL = "993585863591145"
+BILD_VORGABE = "prod-customer-recipe-signed"
+BILD_KANTE = 1600
 
 MODI = {
     "kneten": ThermomixMode.DOUGH,
@@ -140,39 +150,72 @@ class CookidooZugang(Cookidoo):
 
     async def _patch_custom_recipe(self, recipe_id: str, payload: Any, operation: str) -> None:
         self.rezept_id = recipe_id
-        await self._ensure_endpoints()
-        url = self.api_endpoint / self._path("customer-recipes:recipe-details").format(
-            **self.localization.__dict__, id=recipe_id
-        )
-        # Foto und Status fasst die App nie an, deshalb fehlen sie in ABSCHNITTE.
+        # Foto und Status fasst die App hier nie an, deshalb fehlen sie in ABSCHNITTE.
         abschnitte = [{feld: payload[feld] for feld in felder} for felder in ABSCHNITTE]
         if self.neu:  # Der Name steht schon drin, und Hinweise hat es noch keine.
             abschnitte = [a for a in abschnitte[1:] if a.get("hints") != ""]
         wartezeiten = WARTEZEITEN if self.neu else (0,)
         for abschnitt in abschnitte:
-            await self._sende(url, abschnitt, wartezeiten)
+            await self._sende(recipe_id, abschnitt, wartezeiten)
             wartezeiten = (0,)
         self.gefuellt = True
 
-    async def _sende(self, url: URL, abschnitt: dict[str, Any], wartezeiten: tuple) -> None:
-        kopf = {**self._api_headers, "CONTENT-TYPE": "application/json"}
+    async def _sende(self, recipe_id: str, abschnitt: dict[str, Any], wartezeiten: tuple) -> None:
+        await self._ensure_endpoints()
+        url = self.api_endpoint / self._path("customer-recipes:recipe-details").format(
+            **self.localization.__dict__, id=recipe_id
+        )
         fehler = ""
         for pause in wartezeiten:
             await asyncio.sleep(pause)
-            for _ in range(VERSUCHE_BEI_ANDRANG):
-                await self._ensure_token()
-                # Eigene Anfrage, weil die Bibliothek Status und Begründung verschluckt.
-                async with self._session.patch(url, headers=kopf, json=abschnitt) as r:
-                    if r.status < 400:
-                        return
-                    text = " ".join((await r.text()).split())[:300]
-                    status, warten = r.status, r.headers.get("Retry-After", "")
-                if status != 429:
-                    break
-                await asyncio.sleep(min(int(warten), 60) if warten.isdigit() else PAUSE_BEI_ANDRANG)
-            fehler = f"{'/'.join(abschnitt)} abgelehnt (Fehler {status}): {text}"
+            status, text = await self._anfrage("PATCH", url, abschnitt)
+            if status < 400:
+                return
+            fehler = f"{'/'.join(abschnitt)} abgelehnt (Fehler {status}): {text[:300]}"
             _LOG.warning("Cookidoo: %s", fehler)
         raise CookidooRequestException(fehler)
+
+    async def _anfrage(self, art: str, url: URL, daten: dict[str, Any]) -> tuple[int, str]:
+        """Eigene Anfrage, weil die Bibliothek Status und Begründung verschluckt."""
+        for versuch in range(VERSUCHE_BEI_ANDRANG):
+            await self._ensure_token()
+            kopf = {**self._api_headers, "CONTENT-TYPE": "application/json"}
+            async with self._session.request(art, url, headers=kopf, json=daten) as r:
+                text = " ".join((await r.text()).split())
+                status, warten = r.status, r.headers.get("Retry-After", "")
+            if status != 429 or versuch == VERSUCHE_BEI_ANDRANG - 1:
+                break
+            await asyncio.sleep(min(int(warten), 60) if warten.isdigit() else PAUSE_BEI_ANDRANG)
+        return status, text
+
+    async def setze_bild(self, recipe_id: str, jpeg: bytes) -> None:
+        zeit = int(time.time())
+        url = self.api_endpoint / f"created-recipes/{self.localization.language}/image/signature"
+        status, text = await self._anfrage("POST", url, {"timestamp": zeit, "source": "uw"})
+        if status >= 400:
+            raise CookidooRequestException(f"Bild nicht erlaubt (Fehler {status}): {text[:300]}")
+        try:
+            unterschrift = json.loads(text)["signature"]
+            formular = aiohttp.FormData()
+            for name, wert in {
+                "api_key": BILD_SCHLUESSEL,
+                "timestamp": str(zeit),
+                "source": "uw",
+                "upload_preset": BILD_VORGABE,
+                "signature": unterschrift,
+            }.items():
+                formular.add_field(name, wert)
+            formular.add_field("file", jpeg, filename="bild.jpg", content_type="image/jpeg")
+            async with self._session.post(BILD_ZIEL, data=formular) as r:
+                if r.status >= 400:
+                    grund = (await r.text())[:300]
+                    raise CookidooRequestException(f"Bild abgelehnt (Fehler {r.status}): {grund}")
+                bild = await r.json(content_type=None)
+            pfad = f"{bild['public_id']}.{bild['format']}"
+        except (KeyError, TypeError, ValueError) as e:
+            raise CookidooRequestException("Unerwartete Antwort beim Hochladen des Bilds.") from e
+        # Die Webseite meldet bei privaten Rezepten ebenfalls keine eigenen Bildrechte.
+        await self._sende(recipe_id, {"image": pfad, "isImageOwnedByUser": False}, (0,))
 
 
 async def _angemeldet(
@@ -245,7 +288,44 @@ async def aktualisiere(
     async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as session:
         try:
             cookidoo = await _angemeldet(session, email, passwort, land, sprache)
-            await cookidoo.update_custom_recipe(datei.cookidoo_id, aenderung)
+            try:
+                await cookidoo.update_custom_recipe(datei.cookidoo_id, aenderung)
+            except (CookidooException, aiohttp.ClientError, TimeoutError):
+                if not cookidoo.gefuellt:  # sonst schlug nur das abschließende Nachlesen fehl
+                    raise
         except (CookidooException, aiohttp.ClientError, TimeoutError, ValueError) as e:
             raise _fehler(e) from e
     return datei.cookidoo_id
+
+
+def als_jpeg(bild: bytes) -> bytes:
+    """Cookidoo nimmt kein WebP oder GIF an, deshalb geht jedes Bild als JPEG hinaus."""
+    try:
+        with Image.open(BytesIO(bild)) as quelle:
+            fertig = ImageOps.exif_transpose(quelle).convert("RGBA")
+    except (OSError, ValueError, Image.DecompressionBombError) as e:
+        raise TM7Fehler("Das Bild aus Tandoor ist nicht lesbar.") from e
+    fertig.thumbnail((BILD_KANTE, BILD_KANTE))
+    grund = Image.new("RGB", fertig.size, "white")
+    grund.paste(fertig, mask=fertig.getchannel("A"))
+    ausgabe = BytesIO()
+    grund.save(ausgabe, "JPEG", quality=88)
+    return ausgabe.getvalue()
+
+
+async def uebertrage_bild(
+    kennung: str, bild: bytes, schonen: bool, email: str, passwort: str, land: str, sprache: str
+) -> bool:
+    """Setzt das Rezeptbild. Mit schonen bleibt ein in Cookidoo gesetztes Foto stehen."""
+    jpeg = await asyncio.to_thread(als_jpeg, bild)
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as session:
+        try:
+            cookidoo = await _angemeldet(session, email, passwort, land, sprache)
+            if schonen:
+                vorhanden = (await cookidoo.get_custom_recipe(kennung)).image
+                if cookidoo._custom_recipe_image_for_payload(vorhanden):
+                    return False
+            await cookidoo.setze_bild(kennung, jpeg)
+        except (CookidooException, aiohttp.ClientError, TimeoutError) as e:
+            raise _fehler(e) from e
+    return True

@@ -20,6 +20,7 @@ button{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(-
 button.haupt{background:var(--akzent);border-color:var(--akzent);color:var(--auf-akzent);font-weight:600}
 button.link{border:0;background:none;padding:8px 0;color:var(--akzent)}
 button:disabled{opacity:.55;cursor:default}
+h1:focus{outline:0!important}
 :focus-visible{outline:2px solid var(--akzent);outline-offset:2px}
 input,textarea{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--linie);border-radius:8px;background:var(--karte)}
 form{display:flex;gap:8px;margin:16px 0}
@@ -43,6 +44,16 @@ form input{min-width:0;flex:1}
 details{margin-top:24px;border-top:1px solid var(--linie);padding-top:12px}
 summary{cursor:pointer;min-height:32px;font-weight:600}
 pre{white-space:pre-wrap;font:inherit;margin:8px 0}
+select{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--linie);border-radius:8px;background:var(--karte);font:inherit;color:inherit}
+.posten label{display:grid;grid-template-columns:24px 1fr;gap:12px;align-items:center;margin:0;padding:10px 16px;min-height:48px;cursor:pointer}
+.posten input[type=checkbox]{width:22px;height:22px;min-height:0;margin:0;accent-color:var(--akzent)}
+.posten .da strong{text-decoration:line-through;font-weight:400;color:var(--leise)}
+.posten .leise{font-size:.875rem;display:block}
+.posten li,.auswahl li{overflow-wrap:anywhere}
+.auswahl li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:10px 16px}
+.auswahl li>span{flex:1 1 180px}
+.auswahl label{display:flex;align-items:center;gap:8px;margin:0;font-size:.875rem}
+.auswahl input{width:76px}
 label{display:block;margin-bottom:6px}
 </style>
 </head>
@@ -58,6 +69,7 @@ label{display:block;margin-bottom:6px}
   </form>
   <div id="startfehler" class="meldung rot" role="alert" hidden></div>
   <div id="treffer"></div>
+  <div class="knoepfe"><button id="zumeinkauf">Einkaufsliste erstellen</button></div>
   <h2>Umgewandelte Rezepte</h2>
   <div id="fertige"></div>
   <div class="knoepfe"><button id="anmeldung" class="link">Cookidoo-Anmeldung testen</button></div>
@@ -70,6 +82,38 @@ label{display:block;margin-bottom:6px}
   <div id="stand" class="meldung gut" role="status" hidden></div>
   <div id="fehler" class="meldung rot" role="alert" hidden></div>
   <div id="inhalt"></div>
+</section>
+<section id="einkauf" hidden>
+  <button id="einkaufzurueck" class="link">Zurück zur Übersicht</button>
+  <h1 id="einkaufname" tabindex="-1">Einkaufsliste</h1>
+  <p class="leise">Rezepte wählen, abhaken, was ihr schon habt, und den Rest an eure Liste senden.</p>
+  <div id="einkaufstand" class="meldung gut" role="status" hidden></div>
+  <div id="einkauffehler" class="meldung rot" role="alert" hidden></div>
+  <h2>1. Rezepte</h2>
+  <div id="auswahl"></div>
+  <details id="hinzu"><summary>Rezept hinzufügen</summary>
+    <form id="einkaufsuche" role="search">
+      <input id="einkaufsuchtext" type="search" aria-label="Rezept in Tandoor suchen" placeholder="Rezept in Tandoor suchen">
+      <button>Suchen</button>
+    </form>
+    <div id="einkauftreffer"></div>
+  </details>
+  <div id="einkaufinhalt" hidden>
+    <h2>2. Was habt ihr schon?</h2>
+    <p class="leise">Hak ab, was da ist. Nur der Rest kommt auf die Liste.</p>
+    <div id="einkaufwarnung"></div>
+    <ul id="posten" class="liste posten"></ul>
+    <details><summary>Grundvorrat bearbeiten</summary>
+      <label for="vorrat">Immer als vorhanden abgehakt, mit Komma getrennt:</label>
+      <textarea id="vorrat" rows="3" maxlength="5000"></textarea>
+      <div class="knoepfe"><button id="vorratspeichern">Grundvorrat speichern</button></div>
+    </details>
+    <h2>3. An die Liste senden</h2>
+    <div id="bringhinweis" class="meldung gelb" hidden>Bring ist in Home Assistant noch nicht eingerichtet. Füg es unter Einstellungen > Geräte &amp; Dienste > Integration hinzufügen > Bring! hinzu und öffne diese Seite neu.</div>
+    <label for="ziel">Liste</label>
+    <select id="ziel"></select>
+    <div class="knoepfe"><button id="einkaufsenden" class="haupt"></button></div>
+  </div>
 </section>
 </main>
 <script>
@@ -196,6 +240,10 @@ function rezeptAnsicht(id, r) {
   if (r.fehler.length) teile.push(el("p", "Erst möglich, wenn die Fehler oben behoben sind."));
   else teile.push(sendebereich(id, r.cookidoo));
 
+  const kauf = el("div", undefined, "knoepfe");
+  kauf.append(knopf("Zutaten einkaufen", "", () => { nimmRezept(id, r.name); location.hash = "einkauf"; }));
+  teile.push(el("h2", "Einkaufen"), kauf);
+
   teile.push(el("h2", "Etwas ändern"));
   const feld = el("textarea"), schild = el("label", "Was soll die KI anders machen?");
   feld.id = "wunsch"; feld.rows = 3; feld.maxLength = 1000; schild.htmlFor = "wunsch";
@@ -225,10 +273,11 @@ function sendebereich(id, vorhanden) {
     b.textContent = "Wird gesendet ...";
     zeige("fehler", "");
     try {
-      await api(`rezepte/${id}/hochladen`, {neu});
+      const d = await api(`rezepte/${id}/hochladen`, {neu});
       if (offen !== id) return;
       await ladeDetail(id);
       zeige("stand", "Gesendet. Das Rezept steht in Cookidoo unter „Meine Kreationen“.");
+      zeige("fehler", d.hinweis);
       $("stand").scrollIntoView({block: "center"});
     } catch (e) {
       zeige("fehler", e.message);
@@ -244,8 +293,146 @@ function sendebereich(id, vorhanden) {
   if (vorhanden) k.append(knopf("Als weiteres Rezept anlegen", "", b => senden(true, b)));
   return d;
 }
+// Einkauf: Auswahl und Haken bleiben auf diesem Gerät, auch wenn die Seite neu lädt.
+let wahl = [], haken = {}, postenliste = [], runde = 0;
+try { ({wahl, haken} = {wahl, haken, ...JSON.parse(localStorage.getItem("tm7-einkauf") || "{}")}); } catch { /* leer beginnen */ }
+function merke() { try { localStorage.setItem("tm7-einkauf", JSON.stringify({wahl, haken})); } catch { /* nur ohne Gedächtnis */ } }
+function nimmRezept(id, name) {
+  if (!wahl.some(r => r.id === id)) wahl.push({id, name, portionen: null});
+  merke();
+}
+const istDa = p => haken[p.name] ?? p.da;
+
+function zeigeAuswahl() {
+  if (!wahl.length) { $("auswahl").replaceChildren(el("p", "Noch kein Rezept gewählt.", "leise")); return; }
+  const ul = el("ul", undefined, "liste auswahl");
+  for (const r of wahl) {
+    const li = el("li"), l = el("label", "Portionen"), n = el("input");
+    n.type = "number"; n.min = 1; n.max = 100; n.value = r.portionen ?? "";
+    n.addEventListener("change", () => {
+      r.portionen = Math.min(100, Math.max(1, Number(n.value) || 1)); merke(); ladePosten();
+    });
+    l.append(n);
+    const weg = el("button", "Entfernen", "link");
+    weg.type = "button"; weg.style.width = "auto"; weg.setAttribute("aria-label", r.name + " entfernen");
+    weg.addEventListener("click", () => {
+      wahl = wahl.filter(x => x !== r);
+      if (!wahl.length) haken = {};
+      merke(); zeigeAuswahl(); ladePosten();
+    });
+    li.append(el("span", r.name), l, weg); ul.append(li);
+  }
+  $("auswahl").replaceChildren(ul);
+}
+async function ladePosten() {
+  const meine = ++runde;
+  zeige("einkauffehler", "");
+  $("einkaufinhalt").hidden = true;
+  if (!wahl.length) { $("hinzu").open = true; return; }
+  try {
+    const d = await api("einkauf", {rezepte: wahl.map(({id, portionen}) => ({id, portionen}))});
+    if (meine !== runde) return;
+    wahl = d.rezepte; postenliste = d.posten; merke();
+    zeigeAuswahl(); zeigePosten();
+    $("einkaufwarnung").replaceChildren(...(d.warnungen.length ? [kasten("Bitte prüfen", d.warnungen, "gelb")] : []));
+    $("einkaufinhalt").hidden = false;
+  } catch (e) { if (meine === runde) zeige("einkauffehler", e.message); }
+}
+function zeigePosten() {
+  $("posten").replaceChildren(...postenliste.map(p => {
+    const li = el("li"), l = el("label"), c = el("input"), t = el("span");
+    c.type = "checkbox"; c.checked = istDa(p); l.className = c.checked ? "da" : "";
+    c.addEventListener("change", () => {
+      haken[p.name] = c.checked; l.className = c.checked ? "da" : ""; merke(); zaehle();
+    });
+    t.append(el("strong", p.name), p.menge ? " " + p.menge : "",
+      el("span", [p.notiz, wahl.length > 1 ? p.rezepte.join(", ") : ""].filter(Boolean).join(" · "), "leise"));
+    l.append(c, t); li.append(l); return li;
+  }));
+  zaehle();
+}
+function zaehle() {
+  const n = postenliste.filter(p => !istDa(p)).length;
+  $("einkaufsenden").textContent = n ? `${n} ${n === 1 ? "Zutat" : "Zutaten"} auf die Liste setzen` : "Alles da, nichts zu kaufen";
+  $("einkaufsenden").disabled = !n || !$("ziel").value;
+}
+async function ladeEinkauf() {
+  zeigeAuswahl();
+  const teile = [ladePosten(), sucheEinkauf()];
+  teile.push(api("vorrat").then(v => { $("vorrat").value = v.text; }).catch(() => {}));
+  teile.push(api("einkauf/listen").then(listen => {
+    const bisher = $("ziel").value;
+    $("ziel").replaceChildren(...listen.map(x => {
+      const o = el("option", x.bring ? `${x.name} (Bring)` : x.name); o.value = x.id; return o;
+    }));
+    const bring = listen.some(x => x.bring);
+    $("bringhinweis").hidden = bring;
+    if (!bring) {
+      const o = el("option", "Bitte wählen"); o.value = ""; $("ziel").prepend(o); $("ziel").value = "";
+    }
+    if (listen.some(x => x.id === bisher)) $("ziel").value = bisher;
+    zaehle();
+  }).catch(e => zeige("einkauffehler", e.message)));
+  await Promise.all(teile);
+}
+async function sucheEinkauf() {
+  try {
+    const t = await api("suche?text=" + encodeURIComponent($("einkaufsuchtext").value));
+    const ul = liste(t, () => "Hinzufügen");
+    ul.querySelectorAll("button").forEach((b, i) => {
+      const neu = b.cloneNode(true);
+      neu.addEventListener("click", () => {
+        nimmRezept(t[i].id, t[i].name); zeige("einkaufstand", "");
+        $("hinzu").open = false; zeigeAuswahl(); ladePosten();
+      });
+      b.replaceWith(neu);
+    });
+    $("einkauftreffer").replaceChildren(t.length ? ul : el("p", "Nichts gefunden.", "leise"));
+  } catch (e) { zeige("einkauffehler", e.message); }
+}
+$("einkaufsuche").addEventListener("submit", ev => { ev.preventDefault(); sucheEinkauf(); });
+$("ziel").addEventListener("change", zaehle);
+$("zumeinkauf").addEventListener("click", () => { location.hash = "einkauf"; });
+$("einkaufzurueck").addEventListener("click", () => { location.hash = ""; });
+$("vorratspeichern").addEventListener("click", async () => {
+  try { await api("vorrat", {text: $("vorrat").value}); await ladePosten(); }
+  catch (e) { zeige("einkauffehler", e.message); }
+});
+$("einkaufsenden").addEventListener("click", async () => {
+  const b = $("einkaufsenden");
+  b.disabled = true; b.textContent = "Wird gesendet ...";
+  zeige("einkauffehler", ""); zeige("einkaufstand", "");
+  const offenePosten = postenliste.filter(p => !istDa(p));
+  try {
+    const d = await api("einkauf/senden", {liste: $("ziel").value, posten: offenePosten.map(p => ({
+      name: p.name, menge: [p.menge, p.notiz].filter(Boolean).join(", ")}))});
+    const n = d.gesendet.length;
+    if (d.fehler) {
+      // Schon Gesendetes abhaken, damit ein zweiter Versuch nichts doppelt einträgt.
+      d.gesendet.forEach(name => { haken[name] = true; });
+      merke(); zeigePosten();
+      zeige("einkauffehler", `${n} von ${offenePosten.length} eingetragen und hier abgehakt. ${d.fehler}`);
+    } else {
+      zeige("einkaufstand", `${n} ${n === 1 ? "Zutat steht" : "Zutaten stehen"} jetzt auf „${$("ziel").selectedOptions[0].textContent}“.`);
+      wahl = []; haken = {}; postenliste = [];
+      merke(); zeigeAuswahl(); ladePosten();
+    }
+    scrollTo(0, 0);
+  } catch (e) { zeige("einkauffehler", e.message); $("einkauffehler").scrollIntoView({block: "center"}); zaehle(); }
+});
+
 function wechsel() {
   clearTimeout(uhr);
+  const kaufen = location.hash === "#einkauf";
+  $("einkauf").hidden = !kaufen;
+  if (kaufen) {
+    offen = null;
+    $("start").hidden = $("detail").hidden = true;
+    zeige("einkaufstand", "");
+    scrollTo(0, 0);
+    $("einkaufname").focus({preventScroll: true});
+    return ladeEinkauf();
+  }
   offen = Number(location.hash.slice(1)) || null;
   $("start").hidden = offen !== null;
   $("detail").hidden = offen === null;

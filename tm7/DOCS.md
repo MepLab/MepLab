@@ -22,11 +22,24 @@ Adressen für **KI-Adresse** (OpenAI-kompatible Schnittstelle):
 
 Ein Chat-Abo reicht nicht, ihr braucht einen API-Schlüssel. Abgerechnet wird nach Verbrauch.
 
+## Einkaufsliste
+
+1. **Einkaufsliste erstellen** öffnen, Rezepte und Portionen wählen.
+2. Abhaken, was schon da ist. Was in Tandoor als vorrätig markiert ist oder im **Grundvorrat**
+   steht, ist schon abgehakt.
+3. Liste wählen und den Rest senden.
+
+Für Bring richtet ihr einmal die Integration **Bring!** ein: **Einstellungen > Geräte & Dienste >
+Integration hinzufügen**. Wer sich bei Bring mit Apple, Google oder Facebook anmeldet, legt vorher in
+der Bring-App ein Passwort fest. Andere To-do-Listen in Home Assistant gehen auch.
+
 ## Was die App darf und was nicht
 
 - Tandoor liest sie nur.
 - In Cookidoo legt sie nur etwas an oder ändert es, wenn ihr auf den Knopf drückt. Löschen
   kann sie dort nur ein leeres Rezept, das sie selbst gerade angelegt hat und nicht füllen konnte.
+- In Home Assistant liest sie die vorhandenen Listen und trägt Zutaten ein, wenn ihr auf den Knopf
+  drückt. Technisch bekommt sie dafür Zugriff auf die Schnittstelle von Home Assistant.
 - Der Rezepttext geht zur Umwandlung an den eingetragenen KI-Anbieter.
 - Alle angemeldeten Nutzer eures Home Assistant können die App öffnen.
 - Zugangsdaten liegen in den Einstellungen der App und damit auch in Home-Assistant-Backups.

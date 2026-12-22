@@ -3,6 +3,7 @@
 from typing import Any
 
 import aiohttp
+from yarl import URL
 
 from .fehler import TM7Fehler
 from .modell import Original
@@ -33,8 +34,32 @@ class Tandoor:
         daten = await self._get("recipe/", query=text, page_size="50")
         return [(r["id"], r["name"]) for r in daten["results"]]
 
+    async def daten(self, rezept_id: int) -> dict[str, Any]:
+        return await self._get(f"recipe/{rezept_id}/")
+
     async def rezept(self, rezept_id: int) -> Original:
-        return lese_rezept(await self._get(f"recipe/{rezept_id}/"))
+        return lese_rezept(await self.daten(rezept_id))
+
+    async def bild(self, rezept_id: int) -> bytes | None:
+        """Lädt das Rezeptbild. None, wenn das Rezept keins hat."""
+        adresse = (await self.daten(rezept_id)).get("image")
+        if not adresse:
+            return None
+        eigene = URL(self._url)
+        bild = eigene.join(URL(adresse))
+        # Hinter einem Proxy nennt Tandoor manchmal eine Adresse, die von hier nicht erreichbar ist.
+        ziele = dict.fromkeys([bild, eigene.join(URL(bild.raw_path, encoded=True))])
+        for ziel in ziele:
+            kopf = self._headers if ziel.origin() == eigene.origin() else {}
+            try:
+                async with self._session.get(
+                    ziel, headers=kopf, timeout=aiohttp.ClientTimeout(total=20)
+                ) as antwort:
+                    if antwort.status == 200 and antwort.content_type.startswith("image/"):
+                        return await antwort.read()
+            except (aiohttp.ClientError, TimeoutError):
+                continue
+        raise TM7Fehler("Das Bild lässt sich nicht aus Tandoor laden.")
 
 
 def menge_text(menge: float) -> str:

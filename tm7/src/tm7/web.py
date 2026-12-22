@@ -1,6 +1,7 @@
 """Oberfläche der Home-Assistant-App. Erreichbar nur über Ingress."""
 
 import asyncio
+import hashlib
 import logging
 import os
 from collections.abc import Awaitable, Callable
@@ -14,9 +15,11 @@ from aiohttp import web
 
 from . import config
 from .anzeige import einstellung_text
-from .cookidoo import aktualisiere, lege_an, teste_anmeldung
+from .cookidoo import aktualisiere, lege_an, teste_anmeldung, uebertrage_bild
 from .dienste import cookidoo_zugang, ki, lade, speichere, tandoor
+from .einkauf import namen, portionen_von, sammle
 from .fehler import TM7Fehler
+from .hausliste import Hauslisten
 from .ki import wandle_um
 from .modell import PLATZHALTER, Rezeptdatei
 from .regeln import pruefe
@@ -30,6 +33,7 @@ PFLICHT = {
     "COOKIDOO_EMAIL": "Cookidoo-E-Mail",
     "COOKIDOO_PASSWORT": "Cookidoo-Passwort",
 }
+GRUNDVORRAT = "Wasser, Salz, Pfeffer"
 _LOG = logging.getLogger("tm7")
 
 
@@ -43,6 +47,10 @@ class Zustand:
 
     def pfad(self, rezept_id: int) -> Path:
         return self.ordner / f"{rezept_id}.json"
+
+    @property
+    def vorrat(self) -> Path:
+        return self.ordner.parent / "grundvorrat.txt"
 
 
 ZUSTAND = web.AppKey("zustand", Zustand)
@@ -180,6 +188,7 @@ async def umwandeln(request: web.Request) -> web.Response:
                     original=original,
                     vorschlag=vorschlag,
                     cookidoo_id=alt.cookidoo_id if alt else None,
+                    bild=alt.bild if alt else None,
                 ),
                 pfad,
             )
@@ -208,15 +217,118 @@ async def hochladen(request: web.Request) -> web.Response:
         pfad, datei = gespeichert(request)
         if pruefe(datei.original, datei.vorschlag)[0]:
             raise TM7Fehler("Das Rezept hat noch Fehler und wird nicht hochgeladen.")
-        if datei.cookidoo_id and not neu:
-            await aktualisiere(datei, *zugang)
-        else:
-            kennung = await lege_an(datei, *zugang)
-            # Inzwischen kann neu umgewandelt worden sein: nur die Kennung eintragen.
-            datei = lade(pfad) if pfad.is_file() else datei
-            datei.cookidoo_id = kennung
-            speichere(datei, pfad)
-    return web.json_response({"ok": True})
+        ersetzt = datei.cookidoo_id is not None and not neu
+        kennung = await (aktualisiere if ersetzt else lege_an)(datei, *zugang)
+        merke(pfad, datei, cookidoo_id=kennung, bild=datei.bild if ersetzt else None)
+        hinweis = await sende_bild(request, pfad, datei, kennung, ersetzt, zugang)
+    return web.json_response({"ok": True, "hinweis": hinweis})
+
+
+def merke(pfad: Path, datei: Rezeptdatei, **werte: str | None) -> None:
+    """Inzwischen kann neu umgewandelt worden sein: nur diese Werte eintragen."""
+    aktuell = lade(pfad) if pfad.is_file() else datei
+    speichere(aktuell.model_copy(update=werte), pfad)
+
+
+async def sende_bild(
+    request: web.Request,
+    pfad: Path,
+    datei: Rezeptdatei,
+    kennung: str,
+    ersetzt: bool,
+    zugang: tuple[str, str, str, str],
+) -> str | None:
+    """Ein Fehler beim Bild ist nur ein Hinweis, das Rezept ist dann schon in Cookidoo."""
+    try:
+        bild = await tandoor(request.app[SITZUNG]).bild(nummer(request))
+        if bild is None:
+            return None
+        summe = hashlib.sha256(bild).hexdigest()
+        bekannt = datei.bild if ersetzt else None
+        if summe == bekannt:
+            return None
+        if await uebertrage_bild(kennung, bild, ersetzt and bekannt is None, *zugang):
+            merke(pfad, datei, cookidoo_id=kennung, bild=summe)
+    except TM7Fehler as e:
+        _LOG.warning("Bild zu Rezept %s: %s", nummer(request), e)
+        return f"Das Bild kam nicht mit: {e}"
+    return None
+
+
+def grundvorrat(app: web.Application) -> str:
+    pfad = app[ZUSTAND].vorrat
+    return pfad.read_text(encoding="utf-8") if pfad.is_file() else GRUNDVORRAT
+
+
+async def vorrat(request: web.Request) -> web.Response:
+    if request.method == "POST":
+        text = str((await json_daten(request)).get("text") or "")[:5000]
+        request.app[ZUSTAND].vorrat.write_text(text, encoding="utf-8")
+    return web.json_response({"text": grundvorrat(request.app)})
+
+
+async def einkauf(request: web.Request) -> web.Response:
+    try:
+        wahl = [
+            (int(r["id"]), float(r["portionen"]) if r.get("portionen") else None)
+            for r in (await json_daten(request))["rezepte"]
+        ]
+    except (KeyError, TypeError, ValueError) as e:
+        raise TM7Fehler("Ungültige Anfrage.") from e
+    if len(wahl) > 30 or any(p is not None and not 0 < p <= 100 for _, p in wahl):
+        raise TM7Fehler("Bitte höchstens 30 Rezepte mit je 1 bis 100 Portionen wählen.")
+    quelle = tandoor(request.app[SITZUNG])
+    daten = await asyncio.gather(*(quelle.daten(i) for i, _ in wahl))
+    gewaehlt = [(d, p or portionen_von(d)) for d, (_, p) in zip(daten, wahl, strict=True)]
+    posten = sammle(gewaehlt, namen(grundvorrat(request.app)))
+    return web.json_response(
+        {
+            "rezepte": [{"id": d["id"], "name": d["name"], "portionen": p} for d, p in gewaehlt],
+            "posten": [
+                {
+                    "name": p.name,
+                    "menge": p.menge(),
+                    "notiz": ", ".join(p.notizen),
+                    "rezepte": p.rezepte,
+                    "da": p.da,
+                }
+                for p in posten
+            ],
+            "warnungen": [
+                f"„{d['name']}“ bindet ein anderes Rezept ein. Dessen Zutaten fehlen hier."
+                for d, _ in gewaehlt
+                if any(s.get("step_recipe") for s in d["steps"])
+            ],
+        }
+    )
+
+
+async def listen(request: web.Request) -> web.Response:
+    return web.json_response(await Hauslisten(request.app[SITZUNG]).listen())
+
+
+async def einkauf_senden(request: web.Request) -> web.Response:
+    daten = await json_daten(request)
+    try:
+        posten = [(str(p["name"])[:200], str(p["menge"])[:200]) for p in daten["posten"]]
+    except (KeyError, TypeError) as e:
+        raise TM7Fehler("Ungültige Anfrage.") from e
+    if not posten or len(posten) > 300:
+        raise TM7Fehler("Es ist nichts zum Einkaufen übrig.")
+    ziel = Hauslisten(request.app[SITZUNG])
+    liste = next((x for x in await ziel.listen() if x["id"] == daten.get("liste")), None)
+    if liste is None:
+        raise TM7Fehler("Diese Liste gibt es in Home Assistant nicht mehr.")
+    gesendet: list[str] = []
+    fehler = None
+    for name, menge in posten:
+        try:
+            await ziel.eintragen(liste, name, menge)
+        except TM7Fehler as e:
+            fehler = f"Bei „{name}“ ging es nicht weiter. {e}"
+            break
+        gesendet.append(name)
+    return web.json_response({"gesendet": gesendet, "fehler": fehler})
 
 
 async def loeschen(request: web.Request) -> web.Response:
@@ -258,6 +370,11 @@ def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
             web.post(r"/api/rezepte/{id:\d+}/hochladen", hochladen),
             web.post(r"/api/rezepte/{id:\d+}/loeschen", loeschen),
             web.post("/api/anmeldung", anmeldung),
+            web.get("/api/vorrat", vorrat),
+            web.post("/api/vorrat", vorrat),
+            web.post("/api/einkauf", einkauf),
+            web.get("/api/einkauf/listen", listen),
+            web.post("/api/einkauf/senden", einkauf_senden),
         ]
     )
     return app

@@ -39,6 +39,8 @@ multidict==7.3.0
     # via
     #   aiohttp
     #   yarl
+pillow==12.3.0
+    # via tm7
 propcache==0.5.4
     # via
     #   aiohttp

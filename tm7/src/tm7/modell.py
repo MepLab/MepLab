@@ -68,3 +68,4 @@ class Rezeptdatei(Streng):
     original: Original
     vorschlag: Vorschlag
     cookidoo_id: str | None = None
+    bild: str | None = None  # Prüfsumme des zuletzt übertragenen Tandoor-Bilds

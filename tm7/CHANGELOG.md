@@ -1,3 +1,9 @@
+# 0.3.0
+
+- Überträgt das Rezeptbild aus Tandoor nach Cookidoo.
+- Einkaufsliste: Zutaten mehrerer Rezepte zusammenfassen, Vorhandenes abhaken, den Rest an Bring
+  oder eine andere Liste in Home Assistant senden.
+
 # 0.2.3
 
 - Überträgt Rezepte abschnittsweise. Cookidoo nimmt sie seit dem 16.12.2026 nicht mehr am Stück an.
