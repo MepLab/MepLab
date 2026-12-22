@@ -17,6 +17,7 @@ from yarl import URL
 from . import config
 from .eingang import Normalrezept
 from .fehler import TM7Fehler
+from .quelle import LINK, sitzung
 
 ADRESSE = "https://mobile.kptncook.com"
 # Gilt für alle Nutzer und steht so in der Anleitung des Werkzeugs. Kein persönlicher Zugang.
@@ -77,8 +78,9 @@ class KptnCook:
             )
         except Abgelehnt as e:
             raise Abgelehnt(
-                "KptnCook nimmt E-Mail oder Passwort nicht an. Meldest du dich dort über Apple, "
-                "Google oder Facebook an, braucht dein Konto erst ein eigenes Passwort."
+                "KptnCook nimmt E-Mail oder Passwort nicht an. Meldest du dich dort über Apple oder "
+                "Google an, setz in KptnCook unter „Mein Konto“ ein eigenes Passwort und nimm die "
+                "E-Mail, die dort steht."
             ) from e
         token = daten.get("accessToken") if isinstance(daten, dict) else None
         if not isinstance(token, str) or not re.fullmatch(r"[\x21-\x7e]{1,8192}", token):
@@ -99,6 +101,13 @@ class KptnCook:
             await self.melde_an()  # Der gemerkte Zugang war abgelaufen.
             daten = await self._anfrage("GET", "/accounts/me/favorites", params=frage)
         kennungen = finde_kennungen(daten)
+        rezepte = await self.suche(kennungen)
+        if kennungen and not rezepte:
+            raise TM7Fehler(UNERWARTET)
+        return rezepte
+
+    async def suche(self, kennungen: list[dict[str, str]]) -> list[dict[str, Any]]:
+        """Vollständige Rezepte zu Kennungen. Dafür braucht es kein Konto."""
         rezepte: dict[str, dict[str, Any]] = {}
         for i in range(0, len(kennungen), JE_ANFRAGE):
             teil = await self._anfrage(
@@ -110,8 +119,6 @@ class KptnCook:
             if not isinstance(teil or [], list):
                 raise TM7Fehler(UNERWARTET)
             rezepte |= {k: r for r in teil or [] if (k := rezept_kennung(r))}
-        if kennungen and not rezepte:
-            raise TM7Fehler(UNERWARTET)
         return list(rezepte.values())
 
 
@@ -145,6 +152,48 @@ def finde_kennungen(daten: Any) -> list[dict[str, str]]:
     if eintraege and not funde:
         raise TM7Fehler(UNERWARTET)
     return [f for i, f in enumerate(funde) if f not in funde[:i]]
+
+
+def ist_link(adresse: str | None) -> bool:
+    try:
+        host = URL(adresse or "").host or ""
+    except ValueError:
+        return False
+    return host == "kptncook.com" or host.endswith(".kptncook.com")
+
+
+def finde_links(text: str) -> list[str]:
+    funde = (t.rstrip(").,;!") for t in LINK.findall(text))
+    return list(dict.fromkeys(f for f in funde if ist_link(f)))
+
+
+def _aus_link(ziel: URL) -> dict[str, str] | None:
+    """https://share.kptncook.com/abc12345 oder .../recipe/pinterest/Titel/abc12345"""
+    teile = [t for t in ziel.path.split("/") if t]
+    einzeln = ziel.host in ("share.kptncook.com", "mobile.kptncook.com")
+    if einzeln and teile and (len(teile) <= 2 or teile[:2] == ["recipe", "pinterest"]):
+        return _kennung(teile[-1])
+    return None
+
+
+async def kennung_zu_link(link: str) -> dict[str, str] | None:
+    """Liest die Kennung aus dem Link oder aus der Seite, auf die er weiterleitet."""
+    ziel = URL(link)
+    async with sitzung() as netz:
+        for _ in range(5):
+            if fund := _aus_link(ziel):
+                return fund
+            if not ist_link(str(ziel)):
+                return None
+            try:
+                async with netz.get(ziel, allow_redirects=False) as antwort:
+                    weiter = antwort.headers.get("Location")
+            except (aiohttp.ClientError, TimeoutError) as e:
+                raise TM7Fehler("KptnCook ist nicht erreichbar.") from e
+            if not weiter:
+                return None
+            ziel = ziel.join(URL(weiter))
+    return None
 
 
 def rezept_kennung(rezept: Any) -> str | None:
@@ -244,13 +293,23 @@ def uebersetze(rezept: dict[str, Any]) -> Normalrezept:
                 "zutaten": zutaten,
                 "schritte": [s for r in rezept["steps"] if (s := _schritt(r))],
                 "eignung": "teilweise",
-                "eignung_grund": "Noch nicht geprüft.",
+                "eignung_grund": "",  # Prüft erst die Umwandlung,
             }
         )
     except (KeyError, TypeError, AttributeError, ValidationError) as e:
         raise TM7Fehler(
             "Dieses Rezept ist bei KptnCook unvollständig oder anders aufgebaut."
         ) from e
+
+
+def als_text(rezept: Normalrezept) -> str:
+    """Vorlage für die KI, falls jemand das Rezept korrigieren lässt."""
+    zutaten = [
+        " ".join(t for t in (f"{z.menge:g}" if z.menge else "", z.einheit, z.name) if t)
+        for z in rezept.zutaten
+    ]
+    kopf = [rezept.name, f"Für {rezept.portionen} Portionen"]
+    return "\n".join([*kopf, *zutaten, *rezept.schritte])
 
 
 def lies_merkliste(pfad: Path) -> dict[str, int]:

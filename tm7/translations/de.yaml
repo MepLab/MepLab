@@ -26,6 +26,7 @@ configuration:
     description: de-DE für Deutsch.
   kptncook_email:
     name: KptnCook-E-Mail
-    description: Nur nötig, wenn ihr eure KptnCook-Favoriten nach Tandoor holen wollt.
+    description: Nur für eure KptnCook-Favoriten nötig. Die Adresse steht in KptnCook unter Mein Konto, bei Apple-Anmeldung ist es oft eine Weiterleitungsadresse.
   kptncook_passwort:
     name: KptnCook-Passwort
+    description: Das eigene Passwort bei KptnCook, nicht das von Apple oder Google. Setzen könnt ihr es in KptnCook unter Mein Konto.

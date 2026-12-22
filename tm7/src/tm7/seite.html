@@ -228,8 +228,14 @@ dialog h2{margin:0;overflow-wrap:anywhere}
   </div>
 </dialog>
 <dialog id="kptn" class="blatt" aria-labelledby="kptntitel">
-  <div class="blattkopf"><div><h2 id="kptntitel">KptnCook-Favoriten</h2></div><button type="button" class="zu" data-zu aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="blattkopf"><div><h2 id="kptntitel">Rezepte aus KptnCook</h2></div><button type="button" class="zu" data-zu aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="blattinhalt">
+    <form id="kptnform" class="hoch">
+      <label for="kptntext">Geteilte Links einfügen, gern mehrere auf einmal</label>
+      <textarea id="kptntext" rows="3" maxlength="40000" placeholder="https://share.kptncook.com/..."></textarea>
+      <div class="knoepfe"><button id="kptnsuchen">Rezepte anzeigen</button></div>
+    </form>
+    <p id="kptnkonto" class="leise" hidden>Mit KptnCook-E-Mail und KptnCook-Passwort in der Konfiguration der App stehen hier auch deine Favoriten.</p>
     <div id="kptnfehler" class="meldung rot" role="alert" hidden></div>
     <div id="kptnstand" class="meldung gut" role="status" hidden></div>
     <div id="kptnliste"></div>
@@ -396,7 +402,7 @@ async function ladeRezepte() {
 }
 $("suchtext").addEventListener("input", () => { clearTimeout(tippuhr); tippuhr = setTimeout(ladeSammlung, 300); });
 $("hinzufuegen").addEventListener("click", () => { zeige("neufehler", ""); $("neuwahl").showModal(); });
-$("neuandere").append(zeile("KptnCook-Favoriten", "Auswählen und nach Tandoor holen", () => { $("neuwahl").close(); $("kptn").showModal(); if (!kptnLaeuft) ladeKptn(); }));
+$("neuandere").append(zeile("KptnCook", "Geteilte Links oder Favoriten nach Tandoor holen", () => { $("neuwahl").close(); $("kptn").showModal(); if (!kptnLaeuft) ladeKptn(); }));
 let kptnRunde = 0, kptnLaeuft = false, kptnRezepte = [];
 const kptnHaken = () => [...$("kptnliste").querySelectorAll("input:checked:not(:disabled)")].map(i => i.value);
 function zaehleKptn() {
@@ -416,15 +422,15 @@ function zeigeKptn() {
     l.append(i, bild(r.id, r.name, `api/kptncook/${r.id}/bild`), t); d.append(l);
   }
   const teile = [];
-  if (!kptnRezepte.length) teile.push(el("p", "In deinem KptnCook-Konto sind keine Favoriten gespeichert.", "leise"));
-  else teile.push(el("p", neue.length ? `${kptnRezepte.length} Favoriten, ${neue.length} davon noch nicht in Tandoor.` : "Alle Favoriten sind schon in Tandoor.", "leise"));
+  const n = kptnRezepte.length;
+  if (n) teile.push(el("p", neue.length ? `${n} ${n === 1 ? "Rezept" : "Rezepte"}, ${neue.length} davon noch nicht in Tandoor.` : "Alles davon ist schon in Tandoor.", "leise"));
   if (neue.length > 1) teile.push(knopf("Alle neuen auswählen", "", () => {
     // Bei gleichem Namen liegt das Rezept wahrscheinlich schon in Tandoor.
     const doppelt = new Set(neue.filter(r => r.gleicher_name).map(r => r.id));
     $("kptnliste").querySelectorAll("input:not(:disabled)").forEach(i => { i.checked = !doppelt.has(i.value); });
     zaehleKptn();
   }));
-  if (kptnRezepte.length) teile.push(d);
+  if (n) teile.push(d);
   $("kptnliste").replaceChildren(...teile);
   $("kptnfuss").hidden = !neue.length;
   zaehleKptn();
@@ -432,13 +438,36 @@ function zeigeKptn() {
 async function ladeKptn() {
   const meine = ++kptnRunde;
   zeige("kptnfehler", ""); zeige("kptnstand", ""); $("kptnfuss").hidden = true;
-  $("kptnliste").replaceChildren(el("p", "Favoriten werden geladen ...", "leise"));
+  $("kptnliste").replaceChildren(el("p", "Wird geladen ...", "leise"));
   try {
-    const neu = await api("kptncook");
+    const d = await api("kptncook");
     if (meine !== kptnRunde) return;
-    kptnRezepte = neu; zeigeKptn();
+    kptnRezepte = d.rezepte; $("kptnkonto").hidden = d.konto; zeigeKptn();
+    if (d.konto && !d.rezepte.length) $("kptnliste").replaceChildren(el("p", "In deinem KptnCook-Konto sind keine Favoriten gespeichert.", "leise"));
   } catch (e) { if (meine === kptnRunde) { $("kptnliste").replaceChildren(); zeige("kptnfehler", e.message); } }
 }
+$("kptnform").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  if (kptnLaeuft) return;
+  const meine = ++kptnRunde, b = $("kptnsuchen");
+  zeige("kptnfehler", ""); zeige("kptnstand", ""); b.disabled = true; b.textContent = "Wird geladen ...";
+  try {
+    const d = await api("kptncook/links", {text: $("kptntext").value});
+    if (meine === kptnRunde) {
+      const da = new Set(d.rezepte.map(r => r.id)), gewaehlt = new Set(kptnHaken());
+      kptnRezepte = [...d.rezepte, ...kptnRezepte.filter(r => !da.has(r.id))];
+      zeigeKptn();
+      // Wer einen Link einfügt, will das Rezept haben.
+      $("kptnliste").querySelectorAll("input:not(:disabled)").forEach(i => {
+        i.checked = gewaehlt.has(i.value) || d.rezepte.some(r => r.id === i.value && !r.gleicher_name);
+      });
+      zaehleKptn();
+      if (d.rezepte.length) $("kptntext").value = "";
+      if (d.rezepte.length < d.links) zeige("kptnfehler", `Zu ${d.links} ${d.links === 1 ? "Link" : "Links"} liefert KptnCook ${d.rezepte.length || "kein"} ${d.rezepte.length > 1 ? "Rezepte" : "Rezept"}. Geteilte Links können ablaufen, teile sie dann neu.`);
+    }
+  } catch (e) { if (meine === kptnRunde) zeige("kptnfehler", e.message); }
+  b.disabled = false; b.textContent = "Rezepte anzeigen";
+});
 $("kptnholen").addEventListener("click", async () => {
   const ids = kptnHaken(), fehler = [], ohneBild = [];
   let geholt = 0;
@@ -524,7 +553,7 @@ function neuesAnsicht(id, d) {
   if (d.link && /^https?:/.test(d.link)) teile.push(quellLink(d.link));
   if (r) {
     const urteil = {gut: "Gut für den Thermomix geeignet", teilweise: "Teilweise für den Thermomix geeignet", nicht: "Nicht für den Thermomix geeignet"};
-    teile.push(kasten(urteil[r.eignung], [r.eignung_grund], r.eignung === "nicht" ? "gelb" : "gut"));
+    if (r.eignung_grund) teile.push(kasten(urteil[r.eignung], [r.eignung_grund], r.eignung === "nicht" ? "gelb" : "gut"));
     if (d.warnungen.length) teile.push(kasten("Bitte mit dem Original vergleichen", d.warnungen, "gelb"));
     const z = el("ul", undefined, "zutaten"), s = el("ol", undefined, "eigen");
     r.zutaten.forEach(x => z.append(el("li", [[x.menge === null ? "" : String(+x.menge.toFixed(2)).replace(".", ","), x.einheit, x.name].filter(Boolean).join(" "), x.notiz].filter(Boolean).join(", "))));

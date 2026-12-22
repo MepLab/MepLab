@@ -76,6 +76,8 @@ class Eintrag(Streng):
     warnungen: list[str] = Field(default_factory=list)
     fehler: str | None = None
     tandoor_id: int | None = None
+    # Nur bei Links von KptnCook, damit nichts doppelt nach Tandoor kommt.
+    kptncook_id: str | None = None
 
 
 def zahlen(text: str) -> set[float]:

@@ -40,14 +40,18 @@ Am Handy geht es auch über **Teilen > Home Assistant**. Das Rezept steht dann o
 Klappt ein Link nicht: Text kopieren oder Screenshot hochladen. Für Screenshots muss das KI-Modell
 Bilder verstehen.
 
-### Favoriten aus KptnCook
+### Rezepte aus KptnCook
 
-1. In der **Konfiguration** der App **KptnCook-E-Mail** und **KptnCook-Passwort** eintragen, speichern
-   und die App neu starten.
-2. **Rezepte > Hinzufügen > KptnCook-Favoriten** öffnen, Rezepte ankreuzen und nach Tandoor holen.
-3. Das Rezept unter **Rezepte** öffnen und wie jedes andere für den TM7 umwandeln.
+Ohne Konto: Rezept in KptnCook teilen und den Link unter **Rezepte > Hinzufügen > KptnCook** einfügen,
+gern mehrere auf einmal. Rezepte ankreuzen und nach Tandoor holen. Danach lassen sie sich wie jedes
+andere für den TM7 umwandeln.
 
-Die App merkt sich, was sie schon geholt hat. Neue Favoriten holt ihr später auf demselben Weg dazu.
+Alle Favoriten auf einmal: In der **Konfiguration** der App **KptnCook-E-Mail** und
+**KptnCook-Passwort** eintragen, speichern und die App neu starten. Meldet ihr euch bei KptnCook über
+Apple oder Google an, setzt dort zuerst unter **Profil > Einstellungen > Mein Konto** ein eigenes
+Passwort und tragt die E-Mail ein, die dort steht. Euer Apple- oder Google-Passwort gehört nicht hierher.
+
+Die App merkt sich, was sie schon geholt hat. Neue holt ihr später auf demselben Weg dazu.
 KptnCook bietet dafür nichts Offizielles an, es kann also ausfallen, wenn sich dort etwas ändert. Die
 Rezepte sind nur für euch gedacht, nicht zum Weiterveröffentlichen. Grundlage ist das freie Werkzeug
 [kptncook](https://github.com/ephes/kptncook) (MIT-Lizenz).

@@ -1,7 +1,8 @@
-# 0.10.0
+# 0.10.1
 
-- KptnCook-Favoriten lassen sich unter **Rezepte > Hinzufügen** auswählen und nach Tandoor holen, mit Bild
-  und ohne Doppelte. Dafür gibt es in der Konfiguration zwei neue Felder für das KptnCook-Konto.
+- Rezepte aus KptnCook lassen sich unter **Rezepte > Hinzufügen** nach Tandoor holen, mit Bild und ohne
+  Doppelte: über geteilte Links ohne Konto, oder alle Favoriten mit den zwei neuen Feldern für das
+  KptnCook-Konto in der Konfiguration.
 
 # 0.9.1
 

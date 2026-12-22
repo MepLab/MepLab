@@ -887,6 +887,9 @@ def starte_lesen(
 
     async def arbeite() -> None:
         try:
+            if kptncook.ist_link(eintrag.link) and not eintrag.text and not eintrag.bilder:
+                await lies_kptncook(app, eintrag)
+                return
             if eintrag.link and not eintrag.text and not eintrag.bilder:
                 fund = await lies_link(eintrag.link)
                 eintrag.text, eintrag.bildadresse = fund.text, fund.bild
@@ -904,6 +907,9 @@ def starte_lesen(
         finally:
             sichere(app, eintrag)
             zustand.liest.pop(eintrag.id, None)
+
+    async def arbeite_und_melde() -> None:
+        await arbeite()
         if melden:
             text = eintrag.fehler or f"„{eintrag.rezept.name}“ liegt zum Prüfen im Eingang."
             with suppress(TM7Fehler):
@@ -913,7 +919,7 @@ def starte_lesen(
 
     eintrag.fehler = None
     sichere(app, eintrag)
-    zustand.liest[eintrag.id] = asyncio.create_task(arbeite())
+    zustand.liest[eintrag.id] = asyncio.create_task(arbeite_und_melde())
 
 
 def nimm_link(app: web.Application, link: str, melden: bool = False) -> str:
@@ -936,6 +942,8 @@ async def eingang_neu(request: web.Request) -> web.Response:
         raise TM7Fehler("Bitte höchstens fünf Bilder auf einmal.")
     if not all(isinstance(b, str) and b.startswith("data:image/jpeg;base64,") for b in bilder):
         raise TM7Fehler("Ein Bild lässt sich nicht lesen.")
+    if len(kptncook.finde_links(text)) > 1:
+        raise TM7Fehler("Mehrere KptnCook-Links fügst du unten bei „KptnCook“ ein.")
     link = finde_link(text)
     # Ein geteilter Link bringt oft Titel oder Werbesatz mit. Ein ganzes Rezept ist länger.
     if link and not bilder and len(text) - len(link) < 200:
@@ -1001,7 +1009,14 @@ async def eingang_speichern(request: web.Request) -> web.Response:
     zustand.speichert.add(e.id)
     try:
         ziel = tandoor(request.app[SITZUNG])
-        e.tandoor_id = await ziel.lege_an(e.rezept, e.link)
+        async with zustand.uebernahme:
+            da = kptncook.lies_merkliste(zustand.uebernommen)
+            e.tandoor_id = da.get(e.kptncook_id)
+            if e.tandoor_id is None:
+                e.tandoor_id = await ziel.lege_an(e.rezept, e.link)
+                if e.kptncook_id:
+                    da[e.kptncook_id] = e.tandoor_id
+                    zustand.uebernommen.write_text(json.dumps(da), encoding="utf-8")
         e.bilder = []
         sichere(request.app, e)
     finally:
@@ -1028,26 +1043,31 @@ async def eingang_loeschen(request: web.Request) -> web.Response:
 
 
 def kptncook_konto(app: web.Application) -> kptncook.KptnCook:
-    email, passwort = config.optional("KPTNCOOK_EMAIL"), config.optional("KPTNCOOK_PASSWORT")
-    if not email or not passwort:
-        raise TM7Fehler(
-            "Trag zuerst in Home Assistant in der Konfiguration dieser App KptnCook-E-Mail und "
-            "KptnCook-Passwort ein und starte die App neu."
-        )
+    """Geteilte Links gehen auch ohne Konto, dann bleiben E-Mail und Passwort leer."""
     zustand = app[ZUSTAND]
     if zustand.konto is None:
-        zustand.konto = kptncook.KptnCook(app[SITZUNG], email, passwort)
+        zustand.konto = kptncook.KptnCook(
+            app[SITZUNG],
+            config.optional("KPTNCOOK_EMAIL"),
+            config.optional("KPTNCOOK_PASSWORT"),
+        )
     return zustand.konto
 
 
-async def kptncook_liste(request: web.Request) -> web.Response:
-    zustand = request.app[ZUSTAND]
-    konto = kptncook_konto(request.app)
-    favoriten = await konto.favoriten()
-    zustand.favoriten = {kptncook.rezept_kennung(r): r for r in favoriten}
+def kptncook_eingerichtet() -> bool:
+    return bool(config.optional("KPTNCOOK_EMAIL") and config.optional("KPTNCOOK_PASSWORT"))
+
+
+async def kptncook_auswahl(
+    app: web.Application, rezepte: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Merkt sich die Rezepte zum Übernehmen und sagt, was schon in Tandoor liegt."""
+    zustand = app[ZUSTAND]
+    neu = {kptncook.rezept_kennung(r): r for r in rezepte}
+    zustand.favoriten |= neu
     async with zustand.uebernahme:
         # In Tandoor gelöschte Rezepte lassen sich wieder holen.
-        vorhanden = await tandoor(request.app[SITZUNG]).alle_namen()
+        vorhanden = await tandoor(app[SITZUNG]).alle_namen()
         da = {
             k: i for k, i in kptncook.lies_merkliste(zustand.uebernommen).items() if i in vorhanden
         }
@@ -1060,16 +1080,63 @@ async def kptncook_liste(request: web.Request) -> web.Response:
             "tandoor_id": da.get(k),
             "gleicher_name": k not in da and n.casefold() in namen_da,
         }
-        for k, r in zustand.favoriten.items()
+        for k, r in neu.items()
     ]
-    return web.json_response(sorted(liste, key=lambda x: x["name"].casefold()))
+    return sorted(liste, key=lambda x: x["name"].casefold())
+
+
+async def kptncook_liste(request: web.Request) -> web.Response:
+    if not kptncook_eingerichtet():
+        return web.json_response({"konto": False, "rezepte": []})
+    favoriten = await kptncook_konto(request.app).favoriten()
+    return web.json_response(
+        {"konto": True, "rezepte": await kptncook_auswahl(request.app, favoriten)}
+    )
+
+
+async def kptncook_links(request: web.Request) -> web.Response:
+    links = kptncook.finde_links(str((await json_daten(request)).get("text") or "")[:40_000])
+    if not links:
+        raise TM7Fehler("Darin steht kein Link von KptnCook.")
+    if len(links) > 100:
+        raise TM7Fehler("Bitte höchstens 100 Links auf einmal.")
+    gleichzeitig = asyncio.Semaphore(5)
+
+    async def loese(link: str) -> dict[str, str] | None:
+        async with gleichzeitig:
+            return await kptncook.kennung_zu_link(link)
+
+    kennungen = [k for k in await asyncio.gather(*map(loese, links)) if k]
+    rezepte = await kptncook_konto(request.app).suche(kennungen) if kennungen else []
+    return web.json_response(
+        {
+            "rezepte": await kptncook_auswahl(request.app, rezepte),
+            "links": len(links),
+        }
+    )
+
+
+async def lies_kptncook(app: web.Application, eintrag: Eintrag) -> None:
+    """Ein einzelner Link: KptnCook liefert das Rezept fertig, die KI muss nichts lesen."""
+    kennung = await kptncook.kennung_zu_link(eintrag.link)
+    rezepte = await kptncook_konto(app).suche([kennung]) if kennung else []
+    if not rezepte:
+        raise TM7Fehler(
+            "KptnCook liefert zu diesem Link kein Rezept. Geteilte Links können ablaufen. Teile "
+            "das Rezept noch einmal oder lade Screenshots hoch."
+        )
+    eintrag.rezept = kptncook.uebersetze(rezepte[0])
+    eintrag.text = kptncook.als_text(eintrag.rezept)
+    eintrag.bildadresse = kptncook.bildadresse(rezepte[0])
+    eintrag.kptncook_id = kptncook.rezept_kennung(rezepte[0])
+    eintrag.warnungen, eintrag.fehler = [], None
 
 
 def favorit_aus(request: web.Request) -> tuple[str, dict[str, Any]]:
     kennung = request.match_info["id"]
     rezept = request.app[ZUSTAND].favoriten.get(kennung)
     if rezept is None:
-        raise TM7Fehler("Bitte die Favoriten neu laden.")
+        raise TM7Fehler("Bitte die Rezepte aus KptnCook neu laden.")
     return kennung, rezept
 
 
@@ -1132,7 +1199,7 @@ async def anmeldung(request: web.Request) -> web.Response:
         zeilen.append("Cookidoo: in Ordnung.")
     except TM7Fehler as e:
         zeilen.append(str(e))
-    if config.optional("KPTNCOOK_EMAIL"):
+    if kptncook_eingerichtet():
         try:
             await kptncook_konto(request.app).melde_an()
             zeilen.append("KptnCook: in Ordnung.")
@@ -1192,6 +1259,7 @@ def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
             web.post(r"/api/eingang/{id:[0-9a-f]{12}}/speichern", eingang_speichern),
             web.post(r"/api/eingang/{id:[0-9a-f]{12}}/loeschen", eingang_loeschen),
             web.get("/api/kptncook", kptncook_liste),
+            web.post("/api/kptncook/links", kptncook_links),
             web.get(r"/api/kptncook/{id:[0-9a-fA-F]{24}}/bild", kptncook_bild),
             web.post(r"/api/kptncook/{id:[0-9a-fA-F]{24}}/uebernehmen", kptncook_uebernehmen),
             web.get("/api/plan", plan),
