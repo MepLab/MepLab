@@ -1,3 +1,8 @@
+# 0.10.0
+
+- KptnCook-Favoriten lassen sich unter **Rezepte > Hinzufügen** auswählen und nach Tandoor holen, mit Bild
+  und ohne Doppelte. Dafür gibt es in der Konfiguration zwei neue Felder für das KptnCook-Konto.
+
 # 0.9.1
 
 - Kein doppelter Abstand mehr unter den Reitern in der Home-Assistant-App auf dem iPhone.

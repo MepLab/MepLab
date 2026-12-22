@@ -24,3 +24,8 @@ configuration:
   cookidoo_sprache:
     name: Cookidoo-Sprache
     description: de-DE für Deutsch.
+  kptncook_email:
+    name: KptnCook-E-Mail
+    description: Nur nötig, wenn ihr eure KptnCook-Favoriten nach Tandoor holen wollt.
+  kptncook_passwort:
+    name: KptnCook-Passwort

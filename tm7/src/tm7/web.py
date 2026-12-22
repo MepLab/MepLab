@@ -19,7 +19,7 @@ import aiohttp
 from aiohttp import web
 from pydantic import ValidationError
 
-from . import config, merkzettel, teilen
+from . import config, kptncook, merkzettel, teilen
 from .anzeige import einstellung_text, tandoor_text, zahl
 from .cookidoo import (
     ORIGINAL,
@@ -88,6 +88,9 @@ class Zustand:
     einkauf: asyncio.Lock = field(default_factory=asyncio.Lock)
     bildlader: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(4))
     ohne_bild: dict[int | str, float] = field(default_factory=dict)
+    konto: kptncook.KptnCook | None = None
+    favoriten: dict[str, dict[str, Any]] = field(default_factory=dict)
+    uebernahme: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def pfad(self, rezept_id: int) -> Path:
         return self.ordner / f"{rezept_id}.json"
@@ -107,6 +110,10 @@ class Zustand:
     @property
     def bilder(self) -> Path:
         return self.ordner.parent / "bilder"
+
+    @property
+    def uebernommen(self) -> Path:
+        return self.ordner.parent / "kptncook.json"
 
     @property
     def merkzettel(self) -> Path:
@@ -1020,6 +1027,94 @@ async def eingang_loeschen(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+def kptncook_konto(app: web.Application) -> kptncook.KptnCook:
+    email, passwort = config.optional("KPTNCOOK_EMAIL"), config.optional("KPTNCOOK_PASSWORT")
+    if not email or not passwort:
+        raise TM7Fehler(
+            "Trag zuerst in Home Assistant in der Konfiguration dieser App KptnCook-E-Mail und "
+            "KptnCook-Passwort ein und starte die App neu."
+        )
+    zustand = app[ZUSTAND]
+    if zustand.konto is None:
+        zustand.konto = kptncook.KptnCook(app[SITZUNG], email, passwort)
+    return zustand.konto
+
+
+async def kptncook_liste(request: web.Request) -> web.Response:
+    zustand = request.app[ZUSTAND]
+    konto = kptncook_konto(request.app)
+    favoriten = await konto.favoriten()
+    zustand.favoriten = {kptncook.rezept_kennung(r): r for r in favoriten}
+    async with zustand.uebernahme:
+        # In Tandoor gelöschte Rezepte lassen sich wieder holen.
+        vorhanden = await tandoor(request.app[SITZUNG]).alle_namen()
+        da = {
+            k: i for k, i in kptncook.lies_merkliste(zustand.uebernommen).items() if i in vorhanden
+        }
+        zustand.uebernommen.write_text(json.dumps(da), encoding="utf-8")
+    namen_da = {n.casefold() for n in vorhanden.values()}
+    liste = [
+        {
+            "id": k,
+            "name": (n := kptncook.name(r)),
+            "tandoor_id": da.get(k),
+            "gleicher_name": k not in da and n.casefold() in namen_da,
+        }
+        for k, r in zustand.favoriten.items()
+    ]
+    return web.json_response(sorted(liste, key=lambda x: x["name"].casefold()))
+
+
+def favorit_aus(request: web.Request) -> tuple[str, dict[str, Any]]:
+    kennung = request.match_info["id"]
+    rezept = request.app[ZUSTAND].favoriten.get(kennung)
+    if rezept is None:
+        raise TM7Fehler("Bitte die Favoriten neu laden.")
+    return kennung, rezept
+
+
+async def kptncook_bild(request: web.Request) -> web.StreamResponse:
+    zustand = request.app[ZUSTAND]
+    kennung, rezept = favorit_aus(request)
+    pfad = zustand.bilder / f"k{kennung}.jpg"
+    if not pfad.is_file():
+        adresse = kptncook.bildadresse(rezept)
+        if adresse is None:
+            raise web.HTTPNotFound
+        try:
+            async with zustand.bildlader:
+                bild = await asyncio.to_thread(als_jpeg, await lade_bild(adresse), VORSCHAUKANTE)
+        except TM7Fehler as e:
+            _LOG.info("Kein Bild zu KptnCook-Rezept %s.", kennung)
+            raise web.HTTPNotFound from e
+        zustand.bilder.mkdir(exist_ok=True)
+        pfad.write_bytes(bild)
+    return web.FileResponse(pfad, headers={"Cache-Control": "private, max-age=86400"})
+
+
+async def kptncook_uebernehmen(request: web.Request) -> web.Response:
+    """Legt einen Favoriten in Tandoor an, aber nie zweimal."""
+    zustand = request.app[ZUSTAND]
+    kennung, rezept = favorit_aus(request)
+    ziel = tandoor(request.app[SITZUNG])
+    async with zustand.uebernahme:
+        da = kptncook.lies_merkliste(zustand.uebernommen)
+        if kennung in da:
+            return web.json_response({"id": da[kennung], "hinweis": None})
+        nummer = await ziel.lege_an(kptncook.uebersetze(rezept), kptncook.link(rezept))
+        da[kennung] = nummer
+        zustand.uebernommen.write_text(json.dumps(da), encoding="utf-8")
+    hinweis = None
+    try:
+        if adresse := kptncook.bildadresse(rezept):
+            bild = await lade_bild(adresse)
+            await ziel.setze_bild(nummer, await asyncio.to_thread(als_jpeg, bild))
+    except TM7Fehler:
+        _LOG.warning("Das Bild zu KptnCook-Rezept %s kam nicht mit.", kennung)
+        hinweis = "ohne Bild"
+    return web.json_response({"id": nummer, "hinweis": hinweis})
+
+
 async def anmeldung(request: web.Request) -> web.Response:
     zeilen = []
     try:
@@ -1037,6 +1132,12 @@ async def anmeldung(request: web.Request) -> web.Response:
         zeilen.append("Cookidoo: in Ordnung.")
     except TM7Fehler as e:
         zeilen.append(str(e))
+    if config.optional("KPTNCOOK_EMAIL"):
+        try:
+            await kptncook_konto(request.app).melde_an()
+            zeilen.append("KptnCook: in Ordnung.")
+        except TM7Fehler as e:
+            zeilen.append(str(e))
     return web.json_response({"text": " ".join(zeilen)})
 
 
@@ -1090,6 +1191,9 @@ def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
             web.post(r"/api/eingang/{id:[0-9a-f]{12}}/korrigieren", eingang_korrigieren),
             web.post(r"/api/eingang/{id:[0-9a-f]{12}}/speichern", eingang_speichern),
             web.post(r"/api/eingang/{id:[0-9a-f]{12}}/loeschen", eingang_loeschen),
+            web.get("/api/kptncook", kptncook_liste),
+            web.get(r"/api/kptncook/{id:[0-9a-fA-F]{24}}/bild", kptncook_bild),
+            web.post(r"/api/kptncook/{id:[0-9a-fA-F]{24}}/uebernehmen", kptncook_uebernehmen),
             web.get("/api/plan", plan),
             web.post("/api/plan", plan_neu),
             web.post("/api/plan/tauschen", plan_tauschen),

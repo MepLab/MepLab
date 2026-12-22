@@ -149,6 +149,15 @@ class Tandoor:
 
         return await asyncio.gather(*map(hole, nummern)), len(kurz)
 
+    async def alle_namen(self) -> dict[int, str]:
+        namen: dict[int, str] = {}
+        for seite in range(1, 101):
+            daten = await self._get("recipe/", page_size="100", page=str(seite))
+            namen |= {r["id"]: r["name"] for r in daten["results"]}
+            if not daten.get("next"):
+                break
+        return namen
+
     async def rezept(self, rezept_id: int) -> Original:
         return lese_rezept(await self.daten(rezept_id))
 

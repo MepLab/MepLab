@@ -40,6 +40,18 @@ Am Handy geht es auch über **Teilen > Home Assistant**. Das Rezept steht dann o
 Klappt ein Link nicht: Text kopieren oder Screenshot hochladen. Für Screenshots muss das KI-Modell
 Bilder verstehen.
 
+### Favoriten aus KptnCook
+
+1. In der **Konfiguration** der App **KptnCook-E-Mail** und **KptnCook-Passwort** eintragen, speichern
+   und die App neu starten.
+2. **Rezepte > Hinzufügen > KptnCook-Favoriten** öffnen, Rezepte ankreuzen und nach Tandoor holen.
+3. Das Rezept unter **Rezepte** öffnen und wie jedes andere für den TM7 umwandeln.
+
+Die App merkt sich, was sie schon geholt hat. Neue Favoriten holt ihr später auf demselben Weg dazu.
+KptnCook bietet dafür nichts Offizielles an, es kann also ausfallen, wenn sich dort etwas ändert. Die
+Rezepte sind nur für euch gedacht, nicht zum Weiterveröffentlichen. Grundlage ist das freie Werkzeug
+[kptncook](https://github.com/ephes/kptncook) (MIT-Lizenz).
+
 ## Wochenplan
 
 1. Unter **Woche** auf **Neuer Plan** tippen und eintragen, was im Kühlschrank ist, was ihr euch wünscht

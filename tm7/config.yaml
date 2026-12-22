@@ -1,5 +1,5 @@
 name: TM7-Rezepte
-version: "0.9.1"
+version: "0.10.0"
 slug: tm7_rezepte
 description: Wandelt Tandoor-Rezepte für den Thermomix TM7 um und legt sie in Cookidoo an
 url: https://github.com/MepLab/MepLab
@@ -27,6 +27,8 @@ options:
   cookidoo_passwort: ""
   cookidoo_land: de
   cookidoo_sprache: de-DE
+  kptncook_email: ""
+  kptncook_passwort: ""
 schema:
   tandoor_url: str?
   tandoor_token: password?
@@ -37,3 +39,5 @@ schema:
   cookidoo_passwort: password?
   cookidoo_land: str
   cookidoo_sprache: str
+  kptncook_email: str?
+  kptncook_passwort: password?

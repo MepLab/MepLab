@@ -124,6 +124,8 @@ dialog.blatt{width:min(560px,100vw);max-width:100vw;max-height:90vh;margin:auto 
 .blattinhalt .zeile{padding:8px 16px}
 .tagwahl label{display:flex;align-items:center;gap:14px;min-height:52px;margin:0;padding:6px 16px;cursor:pointer}
 .tagwahl input{flex:none;width:24px;height:24px;min-height:0;margin:0;accent-color:var(--akzent)}
+#kptnfuss{position:sticky;bottom:0;padding:12px 0;background:var(--karte)}
+#kptnliste .bild{width:56px;height:56px}
 .tagwahl small{display:block;color:var(--leise)}
 dialog{width:min(560px,calc(100vw - 24px));max-height:min(85vh,720px);border:1px solid var(--linie);border-radius:12px;padding:0;background:var(--grund);color:var(--text);overflow:hidden}
 dialog[open]{display:flex;flex-direction:column}
@@ -222,6 +224,16 @@ dialog h2{margin:0;overflow-wrap:anywhere}
     <input id="neubild" type="file" accept="image/*" multiple hidden>
   </form>
   <div id="neufehler" class="meldung rot" role="alert" hidden></div>
+  <div class="liste" id="neuandere"></div>
+  </div>
+</dialog>
+<dialog id="kptn" class="blatt" aria-labelledby="kptntitel">
+  <div class="blattkopf"><div><h2 id="kptntitel">KptnCook-Favoriten</h2></div><button type="button" class="zu" data-zu aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="blattinhalt">
+    <div id="kptnfehler" class="meldung rot" role="alert" hidden></div>
+    <div id="kptnstand" class="meldung gut" role="status" hidden></div>
+    <div id="kptnliste"></div>
+    <div id="kptnfuss" hidden><button type="button" class="haupt breit" id="kptnholen"></button></div>
   </div>
 </dialog>
 <dialog id="planfenster" class="blatt" aria-labelledby="planfenstertitel">
@@ -281,10 +293,10 @@ function knopf(text, klasse, aktion) {
   return b;
 }
 // Rezeptbild. Fehlt es, bleibt der Anfangsbuchstabe stehen.
-function bild(id, name) {
+function bild(id, name, pfad = "api/bild/" + id) {
   const b = el("span", undefined, "bild"), i = el("img");
   b.setAttribute("aria-hidden", "true");
-  i.alt = ""; i.loading = "lazy"; i.src = "api/bild/" + id;
+  i.alt = ""; i.loading = "lazy"; i.src = pfad;
   i.addEventListener("error", () => { i.remove(); b.classList.add("ohne"); });
   b.append(el("i", name.trim().charAt(0).toUpperCase()), i);
   return b;
@@ -384,6 +396,72 @@ async function ladeRezepte() {
 }
 $("suchtext").addEventListener("input", () => { clearTimeout(tippuhr); tippuhr = setTimeout(ladeSammlung, 300); });
 $("hinzufuegen").addEventListener("click", () => { zeige("neufehler", ""); $("neuwahl").showModal(); });
+$("neuandere").append(zeile("KptnCook-Favoriten", "Auswählen und nach Tandoor holen", () => { $("neuwahl").close(); $("kptn").showModal(); if (!kptnLaeuft) ladeKptn(); }));
+let kptnRunde = 0, kptnLaeuft = false, kptnRezepte = [];
+const kptnHaken = () => [...$("kptnliste").querySelectorAll("input:checked:not(:disabled)")].map(i => i.value);
+function zaehleKptn() {
+  const n = kptnHaken().length;
+  $("kptnholen").disabled = !n || kptnLaeuft;
+  if (!kptnLaeuft) $("kptnholen").textContent = n ? `${n} ${n === 1 ? "Rezept" : "Rezepte"} nach Tandoor holen` : "Wähl Rezepte aus";
+}
+function zeigeKptn() {
+  const neue = kptnRezepte.filter(r => r.tandoor_id === null), d = el("div", undefined, "liste tagwahl");
+  for (const r of kptnRezepte) {
+    const l = el("label"), i = el("input"), t = el("span");
+    i.type = "checkbox"; i.value = r.id; i.checked = i.disabled = r.tandoor_id !== null;
+    i.addEventListener("change", zaehleKptn);
+    t.append(el("strong", r.name));
+    if (r.tandoor_id !== null) t.append(el("small", "Schon in Tandoor"));
+    else if (r.gleicher_name) t.append(el("small", "In Tandoor gibt es schon ein Rezept mit diesem Namen"));
+    l.append(i, bild(r.id, r.name, `api/kptncook/${r.id}/bild`), t); d.append(l);
+  }
+  const teile = [];
+  if (!kptnRezepte.length) teile.push(el("p", "In deinem KptnCook-Konto sind keine Favoriten gespeichert.", "leise"));
+  else teile.push(el("p", neue.length ? `${kptnRezepte.length} Favoriten, ${neue.length} davon noch nicht in Tandoor.` : "Alle Favoriten sind schon in Tandoor.", "leise"));
+  if (neue.length > 1) teile.push(knopf("Alle neuen auswählen", "", () => {
+    // Bei gleichem Namen liegt das Rezept wahrscheinlich schon in Tandoor.
+    const doppelt = new Set(neue.filter(r => r.gleicher_name).map(r => r.id));
+    $("kptnliste").querySelectorAll("input:not(:disabled)").forEach(i => { i.checked = !doppelt.has(i.value); });
+    zaehleKptn();
+  }));
+  if (kptnRezepte.length) teile.push(d);
+  $("kptnliste").replaceChildren(...teile);
+  $("kptnfuss").hidden = !neue.length;
+  zaehleKptn();
+}
+async function ladeKptn() {
+  const meine = ++kptnRunde;
+  zeige("kptnfehler", ""); zeige("kptnstand", ""); $("kptnfuss").hidden = true;
+  $("kptnliste").replaceChildren(el("p", "Favoriten werden geladen ...", "leise"));
+  try {
+    const neu = await api("kptncook");
+    if (meine !== kptnRunde) return;
+    kptnRezepte = neu; zeigeKptn();
+  } catch (e) { if (meine === kptnRunde) { $("kptnliste").replaceChildren(); zeige("kptnfehler", e.message); } }
+}
+$("kptnholen").addEventListener("click", async () => {
+  const ids = kptnHaken(), fehler = [], ohneBild = [];
+  let geholt = 0;
+  kptnLaeuft = true;
+  zeige("kptnfehler", ""); zeige("kptnstand", "");
+  $("kptnliste").querySelectorAll("input, button").forEach(i => { i.disabled = true; });
+  zaehleKptn();
+  for (const [i, id] of ids.entries()) {
+    const r = kptnRezepte.find(x => x.id === id);
+    $("kptnholen").textContent = `Hole ${i + 1} von ${ids.length} ...`;
+    try {
+      const d = await api(`kptncook/${id}/uebernehmen`, {});
+      r.tandoor_id = d.id; geholt++;
+      if (d.hinweis) ohneBild.push(r.name);
+    } catch (e) { fehler.push(`${r.name}: ${e.message}`); }
+  }
+  kptnLaeuft = false;
+  zeigeKptn();
+  zeige("kptnstand", geholt && `${geholt} ${geholt === 1 ? "Rezept ist" : "Rezepte sind"} jetzt in Tandoor.` + (ohneBild.length ? ` Ohne Bild: ${ohneBild.join(", ")}.` : ""));
+  zeige("kptnfehler", fehler.join(" "));
+  $("kptn").querySelector(".blattinhalt").scrollTo(0, 0);
+  if (geholt) ladeSammlung();
+});
 async function neuesRezept(daten, b) {
   const alt = b.textContent;
   b.disabled = true; b.textContent = "Wird gesendet ...";
