@@ -45,7 +45,7 @@ def test_bild_wird_zu_jpeg():
 
 def ha(monkeypatch, abgelehnt=()):
     """Nachbau der Home-Assistant-Schnittstelle mit Bring und einer einfachen Liste."""
-    eintraege = []
+    eintraege, bestand = [], {}
 
     async def zustaende(_request):
         def eintrag(kennung, name, koennen, zustand="1"):
@@ -70,23 +70,48 @@ def ha(monkeypatch, abgelehnt=()):
         if daten["item"] in abgelehnt:
             return web.Response(status=500, text="kaputt")
         eintraege.append(daten)
+        uid = f"u{len(eintraege)}"
+        neu = {"summary": daten["item"], "description": daten.get("description", ""), "uid": uid}
+        bestand.setdefault(daten["entity_id"], []).append(neu)
+        return web.json_response([])
+
+    async def lesen(request):
+        assert "return_response" in request.query
+        kennung = (await request.json())["entity_id"]
+        return web.json_response(
+            {"service_response": {kennung: {"items": bestand.get(kennung, [])}}}
+        )
+
+    async def aendern(request):
+        daten = await request.json()
+        posten = next(p for p in bestand[daten["entity_id"]] if p["uid"] == daten["item"])
+        posten["description"] = daten["description"]
+        return web.json_response([])
+
+    async def entfernen(request):
+        daten = await request.json()
+        alle = bestand[daten["entity_id"]]
+        alle[:] = [p for p in alle if p["uid"] != daten["item"]]
         return web.json_response([])
 
     app = web.Application()
     app.router.add_get("/states", zustaende)
     app.router.add_post("/template", bring)
     app.router.add_post("/services/todo/add_item", eintragen)
+    app.router.add_post("/services/todo/get_items", lesen)
+    app.router.add_post("/services/todo/update_item", aendern)
+    app.router.add_post("/services/todo/remove_item", entfernen)
     server = TestServer(app)
 
     async def an():
         await server.start_server()
         monkeypatch.setenv("HA_URL", str(server.make_url("")).rstrip("/"))
 
-    return eintraege, an, server
+    return eintraege, bestand, an, server
 
 
 def test_einkauf_an_bring_und_andere_liste(tmp_path, monkeypatch):
-    eintraege, an, server = ha(monkeypatch)
+    eintraege, _, an, server = ha(monkeypatch)
     ordner = tmp_path / "rezepte"
     ordner.mkdir()
 
@@ -121,7 +146,7 @@ def test_einkauf_an_bring_und_andere_liste(tmp_path, monkeypatch):
 
 
 def test_einkauf_meldet_was_schon_eingetragen_ist(tmp_path, monkeypatch):
-    _, an, server = ha(monkeypatch, abgelehnt=("B",))
+    _, _, an, server = ha(monkeypatch, abgelehnt=("B",))
 
     async def ablauf(client):
         await an()
@@ -134,6 +159,70 @@ def test_einkauf_meldet_was_schon_eingetragen_ist(tmp_path, monkeypatch):
         await server.close()
 
     starte(ablauf, tmp_path, monkeypatch)
+
+
+def test_zweites_senden_aendert_statt_doppelt_einzutragen(tmp_path, monkeypatch):
+    _, bestand, an, server = ha(monkeypatch)
+    ordner = tmp_path / "rezepte"
+    ordner.mkdir()
+    liste = "todo.zuhause"
+    bestand[liste] = [{"summary": "Milch", "description": "Bio", "uid": "m"}]
+
+    async def ablauf(client):
+        await an()
+
+        async def sende(plan, **posten):
+            daten = [{"name": n, "menge": m} for n, m in posten.items()]
+            r = await client.post(
+                "/api/einkauf/senden",
+                json={"liste": liste, "plan": plan, "posten": daten},
+                headers=KOPF,
+            )
+            assert (await r.json())["fehler"] is None
+            return {p["summary"]: p["description"] for p in bestand[liste]}
+
+        async def stand(plan):
+            r = await client.get("/api/einkauf/stand", params={"liste": liste, "plan": plan})
+            d = await r.json()
+            return {p["name"]: p["plan"] for p in d["offen"]}, [p["name"] for p in d["erledigt"]]
+
+        async def entferne(name):
+            daten = {"liste": liste, "name": name}
+            r = await client.post("/api/einkauf/entfernen", json=daten, headers=KOPF)
+            assert r.status == 200
+
+        # Fremdes bleibt stehen und wird ergänzt, der eigene Anteil ersetzt.
+        assert await sende("A", Milch="200 ml", Lauch="1") == {
+            "Milch": "Bio + 200 ml",
+            "Lauch": "1",
+        }
+        assert await sende("A", Milch="300 ml", Lauch="1") == {
+            "Milch": "Bio + 300 ml",
+            "Lauch": "1",
+        }
+        assert await sende(None, Lauch="2") == {"Milch": "Bio + 300 ml", "Lauch": "1 + 2"}
+        assert await stand("A") == ({"Milch": "300 ml", "Lauch": "1"}, [])
+        await entferne("Milch")
+        await entferne("Lauch")
+        assert {p["summary"]: p["description"] for p in bestand[liste]} == {
+            "Milch": "Bio",
+            "Lauch": "2",
+        }
+        # Gekauft gilt nur für denselben Plan.
+        await sende("A", Hokkaido="600 g")
+        bestand[liste].pop()
+        assert (await stand("A"))[1] == ["Hokkaido"] and (await stand("B"))[1] == []
+        # Von Hand Geändertes gehört nicht mehr der App.
+        await sende("B", Reis="1 kg")
+        bestand[liste][-1]["description"] = "2 kg Basmati"
+        assert (await stand("B"))[0]["Reis"] is None
+        await entferne("Reis")
+        assert bestand[liste][-1]["description"] == "2 kg Basmati"
+        listen = await (await client.get("/api/einkauf/listen")).json()
+        assert [x["id"] for x in listen if x["zuletzt"]] == [liste]
+        await server.close()
+
+    starte(ablauf, ordner, monkeypatch)
 
 
 def test_bild_geht_einmal_mit(tmp_path, monkeypatch, aufrufe):  # noqa: F811

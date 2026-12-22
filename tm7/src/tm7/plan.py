@@ -107,6 +107,7 @@ class Wochenplan(Streng):
     gerichte: list[Gericht]
     abgelehnt: list[Nummer] = Field(default_factory=list)
     hinweis: str = ""
+    erstellt: str = ""
 
     @model_validator(mode="after")
     def _tage_ergaenzen(self) -> Self:

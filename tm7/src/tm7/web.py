@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -18,7 +18,7 @@ import aiohttp
 from aiohttp import web
 from pydantic import ValidationError
 
-from . import config, teilen
+from . import config, merkzettel, teilen
 from .anzeige import einstellung_text, tandoor_text, zahl
 from .cookidoo import (
     ORIGINAL,
@@ -80,6 +80,7 @@ class Zustand:
     plant: asyncio.Task[None] | None = None
     planfehler: str | None = None
     hochladen: asyncio.Lock = field(default_factory=asyncio.Lock)
+    einkauf: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def pfad(self, rezept_id: int) -> Path:
         return self.ordner / f"{rezept_id}.json"
@@ -95,6 +96,10 @@ class Zustand:
     @property
     def originale(self) -> Path:
         return self.ordner.parent / "cookidoo-rezepte.json"
+
+    @property
+    def merkzettel(self) -> Path:
+        return self.ordner.parent / "gesendet.json"
 
     @property
     def vorrat(self) -> Path:
@@ -405,7 +410,26 @@ async def einkauf(request: web.Request) -> web.Response:
 
 
 async def listen(request: web.Request) -> web.Response:
-    return web.json_response(await Hauslisten(request.app[SITZUNG]).listen())
+    zuletzt = merkzettel.lies(request.app[ZUSTAND].merkzettel).zuletzt
+    ergebnis = await Hauslisten(request.app[SITZUNG]).listen()
+    return web.json_response([x | {"zuletzt": x["id"] == zuletzt} for x in ergebnis])
+
+
+async def finde_liste(ziel: Hauslisten, kennung: Any) -> dict[str, Any]:
+    liste = next((x for x in await ziel.listen() if x["id"] == kennung), None)
+    if liste is None:
+        raise TM7Fehler("Diese Liste gibt es in Home Assistant nicht mehr.")
+    return liste
+
+
+async def einkauf_stand(request: web.Request) -> web.Response:
+    ziel = Hauslisten(request.app[SITZUNG])
+    liste = await finde_liste(ziel, request.query.get("liste"))
+    zettel = merkzettel.lies(request.app[ZUSTAND].merkzettel)
+    offen = await ziel.offene(liste["id"]) if liste["beschreibung"] else []
+    return web.json_response(
+        merkzettel.stand(zettel, liste["id"], offen, request.query.get("plan"))
+    )
 
 
 async def einkauf_senden(request: web.Request) -> web.Response:
@@ -416,20 +440,36 @@ async def einkauf_senden(request: web.Request) -> web.Response:
         raise TM7Fehler("Ungültige Anfrage.") from e
     if not posten or len(posten) > 300:
         raise TM7Fehler("Es ist nichts zum Einkaufen übrig.")
-    ziel = Hauslisten(request.app[SITZUNG])
-    liste = next((x for x in await ziel.listen() if x["id"] == daten.get("liste")), None)
-    if liste is None:
-        raise TM7Fehler("Diese Liste gibt es in Home Assistant nicht mehr.")
+    plan = None if daten.get("plan") is None else str(daten["plan"])[:50]
+    zustand, ziel = request.app[ZUSTAND], Hauslisten(request.app[SITZUNG])
+    liste = await finde_liste(ziel, daten.get("liste"))
     gesendet: list[str] = []
     fehler = None
-    for name, menge in posten:
-        try:
-            await ziel.eintragen(liste, name, menge)
-        except TM7Fehler as e:
-            fehler = f"Bei „{name}“ ging es nicht weiter. {e}"
-            break
-        gesendet.append(name)
+    async with zustand.einkauf:
+        offen = await ziel.offene(liste["id"])
+        zettel = merkzettel.lies(zustand.merkzettel)
+        zettel.zuletzt = liste["id"]
+        for name, menge in posten:
+            try:
+                await merkzettel.trage_ein(ziel, liste, zettel, offen, name, menge, plan)
+            except TM7Fehler as e:
+                fehler = f"Bei „{name}“ ging es nicht weiter. {e}"
+                break
+            gesendet.append(name)
+        merkzettel.schreibe(zustand.merkzettel, zettel)
     return web.json_response({"gesendet": gesendet, "fehler": fehler})
+
+
+async def einkauf_entfernen(request: web.Request) -> web.Response:
+    daten = await json_daten(request)
+    zustand, ziel = request.app[ZUSTAND], Hauslisten(request.app[SITZUNG])
+    liste = (await finde_liste(ziel, daten.get("liste")))["id"]
+    async with zustand.einkauf:
+        zettel = merkzettel.lies(zustand.merkzettel)
+        offen = await ziel.offene(liste)
+        await merkzettel.nimm_weg(ziel, liste, zettel, offen, str(daten.get("name")))
+        merkzettel.schreibe(zustand.merkzettel, zettel)
+    return web.json_response({"ok": True})
 
 
 async def loeschen(request: web.Request) -> web.Response:
@@ -597,7 +637,8 @@ async def plan_neu(request: web.Request) -> web.Response:
             hinweis = f"Nur {len(gerichte)} von {vorgaben.anzahl} Gerichten gefunden. {hinweis}"
         verteile(gerichte, vorgaben.tage)
         hinweis = " ".join([hinweis, *hinweise]).strip()
-        return Wochenplan(vorgaben=vorgaben, gerichte=gerichte, hinweis=hinweis)
+        erstellt = datetime.now().astimezone().isoformat(timespec="seconds")
+        return Wochenplan(vorgaben=vorgaben, gerichte=gerichte, hinweis=hinweis, erstellt=erstellt)
 
     starte_plan(request.app, arbeit)
     return web.json_response({"laeuft": True})
@@ -993,6 +1034,8 @@ def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
             web.post("/api/einkauf", einkauf),
             web.get("/api/einkauf/listen", listen),
             web.post("/api/einkauf/senden", einkauf_senden),
+            web.get("/api/einkauf/stand", einkauf_stand),
+            web.post("/api/einkauf/entfernen", einkauf_entfernen),
         ]
     )
     return app

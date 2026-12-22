@@ -187,6 +187,7 @@ dialog h2{margin:0 0 4px}
       <textarea id="vorrat" rows="3" maxlength="5000"></textarea>
       <div class="knoepfe"><button id="vorratspeichern">Grundvorrat speichern</button></div>
     </details>
+    <div id="unnoetig"></div>
     <h2>3. An die Liste senden</h2>
     <div id="bringhinweis" class="meldung gelb" hidden>Bring ist in Home Assistant noch nicht eingerichtet. Füg es unter Einstellungen > Geräte &amp; Dienste > Integration hinzufügen > Bring! hinzu und öffne diese Seite neu.</div>
     <label for="ziel">Liste</label>
@@ -655,15 +656,15 @@ $("zumplan").addEventListener("click", () => { location.hash = "wochenplan"; });
 $("planzurueck").addEventListener("click", () => { location.hash = ""; });
 
 // Einkauf: Auswahl und Haken bleiben auf diesem Gerät, auch wenn die Seite neu lädt.
-let wahl = [], haken = {}, genannt = [], ausPlan = [], planGerichte = null, postenliste = [], runde = 0;
-try { ({wahl, haken, genannt, ausPlan} = {wahl, haken, genannt, ausPlan, ...JSON.parse(localStorage.getItem("tm7-einkauf") || "{}")}); } catch { /* leer beginnen */ }
-function merke() { try { localStorage.setItem("tm7-einkauf", JSON.stringify({wahl, haken, genannt, ausPlan})); } catch { /* nur ohne Gedächtnis */ } }
+let wahl = [], haken = {}, genannt = [], ausPlan = [], planKennung = null, planGerichte = null, aufListe = {offen: [], erledigt: []}, standrunde = 0, postenliste = [], runde = 0;
+try { ({wahl, haken, genannt, ausPlan, planKennung} = {wahl, haken, genannt, ausPlan, planKennung, ...JSON.parse(localStorage.getItem("tm7-einkauf") || "{}")}); } catch { /* leer beginnen */ }
+function merke() { try { localStorage.setItem("tm7-einkauf", JSON.stringify({wahl, haken, genannt, ausPlan, planKennung})); } catch { /* nur ohne Gedächtnis */ } }
 // ausPlan merkt sich, welche Gerichte mit wie vielen Portionen aus dem Wochenplan kamen.
 function planKern(p) { return p.gerichte.filter(g => g.tage.length).map(g => ({id: g.id, name: g.name, portionen: g.portionen})); }
 function nimmPlan(p) {
   const kern = planKern(p), selbst = wahl.filter(r => !ausPlan.some(x => x.id === r.id) && !kern.some(x => x.id === r.id));
   wahl = [...kern.map(x => ({...x})), ...selbst];
-  ausPlan = kern; genannt = p.gerichte.filter(g => g.tage.length).flatMap(g => g.nutzt);
+  ausPlan = kern; planKennung = p.erstellt; genannt = p.gerichte.filter(g => g.tage.length).flatMap(g => g.nutzt);
   merke();
 }
 async function pruefePlan() {
@@ -682,7 +683,47 @@ function nimmRezept(id, name) {
   if (!wahl.some(r => r.id === id)) wahl.push({id, name, portionen: null});
   merke();
 }
-const istDa = p => haken[p.name] ?? p.da;
+const gleich = (a, b) => a.toLowerCase() === b.toLowerCase();
+const mengeText = p => [p.menge, p.notiz].filter(Boolean).join(", ");
+const offener = p => aufListe.offen.find(x => gleich(x.name, p.name));
+const erledigter = p => aufListe.erledigt.find(x => gleich(x.name, p.name));
+// Aus demselben Wochenplan schon gesendet und nicht mehr auf der Liste: vermutlich gekauft.
+const istDa = p => haken[p.name] ?? (p.da || (!offener(p) && erledigter(p)?.menge === mengeText(p)));
+const stehtDrauf = p => planKennung !== null && offener(p)?.plan === mengeText(p);
+const fehlt = p => !istDa(p) && !stehtDrauf(p);
+function listenhinweis(p) {
+  const o = offener(p), e = erledigter(p);
+  if (stehtDrauf(p)) return "Steht schon auf der Liste";
+  if (o && o.plan !== null && planKennung !== null) return `Auf der Liste: ${o.menge || "ohne Menge"}, wird angepasst`;
+  if (o) return `Steht schon auf der Liste${o.menge ? ": " + o.menge : ""}, wird ergänzt`;
+  if (e) return `Am ${tagText(e.tag, 0)} gesendet${e.menge ? " (" + e.menge + ")" : ""}, schon gekauft?`;
+  return "";
+}
+async function ladeStand() {
+  const meine = ++standrunde, ziel = $("ziel").value;
+  let neu = {offen: [], erledigt: []};
+  if (ziel) {
+    try { neu = await api("einkauf/stand?liste=" + encodeURIComponent(ziel) + (planKennung === null ? "" : "&plan=" + encodeURIComponent(planKennung))); }
+    catch (e) { if (meine === standrunde) zeige("einkauffehler", e.message); }
+  }
+  if (meine === standrunde) { aufListe = neu; zeigePosten(); }
+}
+function zeigeUnnoetig() {
+  const weg = planKennung === null ? [] : aufListe.offen.filter(o => o.plan !== null && !postenliste.some(p => gleich(p.name, o.name) && !istDa(p)));
+  if (!weg.length) { $("unnoetig").replaceChildren(); return; }
+  const ul = el("ul", undefined, "liste auswahl");
+  for (const o of weg) {
+    const li = el("li"), b = knopf("Von der Liste nehmen", "link", async () => {
+      b.disabled = true;
+      try { await api("einkauf/entfernen", {liste: $("ziel").value, name: o.name}); await ladeStand(); }
+      catch (e) { b.disabled = false; zeige("einkauffehler", e.message); $("einkauffehler").scrollIntoView({block: "center"}); }
+    });
+    b.style.width = "auto";
+    li.append(el("span", [o.name, o.menge].filter(Boolean).join(", ")), b); ul.append(li);
+  }
+  $("unnoetig").replaceChildren(el("h2", "Nicht mehr nötig?"),
+    el("p", "Steht vom Wochenplan noch auf der Liste, wird für diese Auswahl aber nicht gebraucht.", "leise"), ul);
+}
 
 function zeigeAuswahl() {
   if (!wahl.length) { $("auswahl").replaceChildren(el("p", "Noch kein Rezept gewählt.", "leise")); return; }
@@ -698,7 +739,7 @@ function zeigeAuswahl() {
     weg.type = "button"; weg.style.width = "auto"; weg.setAttribute("aria-label", r.name + " entfernen");
     weg.addEventListener("click", () => {
       wahl = wahl.filter(x => x !== r);
-      if (!wahl.length) { haken = {}; genannt = []; ausPlan = []; }
+      if (!wahl.length) { haken = {}; genannt = []; ausPlan = []; planKennung = null; }
       merke(); zeigeAuswahl(); ladePosten();
     });
     li.append(el("span", r.name), l, weg); ul.append(li);
@@ -714,7 +755,8 @@ async function ladePosten() {
     const d = await api("einkauf", {rezepte: wahl.map(({id, portionen}) => ({id, portionen}))});
     if (meine !== runde) return;
     wahl = d.rezepte; postenliste = d.posten; merke();
-    zeigeAuswahl(); zeigePosten();
+    zeigeAuswahl(); await ladeStand();
+    if (meine !== runde) return;
     $("einkaufwarnung").replaceChildren(...(d.warnungen.length ? [kasten("Bitte prüfen", d.warnungen, "gelb")] : []));
     $("einkaufinhalt").hidden = false;
   } catch (e) { if (meine === runde) zeige("einkauffehler", e.message); }
@@ -727,14 +769,15 @@ function zeigePosten() {
       haken[p.name] = c.checked; l.className = c.checked ? "da" : ""; merke(); zaehle();
     });
     t.append(el("strong", p.name), p.menge ? " " + p.menge : "",
-      el("span", [genannt.includes(p.name) && "Laut Wochenplan da, reicht es?", p.notiz, wahl.length > 1 ? p.rezepte.join(", ") : ""].filter(Boolean).join(" · "), "leise"));
+      el("span", [listenhinweis(p), genannt.includes(p.name) && "Laut Wochenplan da, reicht es?", p.notiz, wahl.length > 1 ? p.rezepte.join(", ") : ""].filter(Boolean).join(" · "), "leise"));
     l.append(c, t); li.append(l); return li;
   }));
   zaehle();
 }
 function zaehle() {
-  const n = postenliste.filter(p => !istDa(p)).length;
-  $("einkaufsenden").textContent = n ? `${n} ${n === 1 ? "Zutat" : "Zutaten"} auf die Liste setzen` : "Alles da, nichts zu kaufen";
+  zeigeUnnoetig();
+  const n = postenliste.filter(fehlt).length;
+  $("einkaufsenden").textContent = n ? `${n} ${n === 1 ? "Zutat" : "Zutaten"} auf die Liste setzen` : postenliste.some(stehtDrauf) ? "Alles steht schon auf der Liste" : "Alles da, nichts zu kaufen";
   $("einkaufsenden").disabled = !n || !$("ziel").value;
 }
 async function ladeEinkauf() {
@@ -746,13 +789,14 @@ async function ladeEinkauf() {
     $("ziel").replaceChildren(...listen.map(x => {
       const o = el("option", x.bring ? `${x.name} (Bring)` : x.name); o.value = x.id; return o;
     }));
-    const bring = listen.some(x => x.bring);
-    $("bringhinweis").hidden = bring;
-    if (!bring) {
+    const bring = listen.filter(x => x.bring), zuletzt = listen.find(x => x.zuletzt);
+    $("bringhinweis").hidden = bring.length > 0;
+    if (zuletzt) $("ziel").value = zuletzt.id;
+    else if (bring.length !== 1) {
       const o = el("option", "Bitte wählen"); o.value = ""; $("ziel").prepend(o); $("ziel").value = "";
     }
     if (listen.some(x => x.id === bisher)) $("ziel").value = bisher;
-    zaehle();
+    ladeStand();
   }).catch(e => zeige("einkauffehler", e.message)));
   await Promise.all(teile);
 }
@@ -772,7 +816,7 @@ async function sucheEinkauf() {
   } catch (e) { zeige("einkauffehler", e.message); }
 }
 $("einkaufsuche").addEventListener("submit", ev => { ev.preventDefault(); sucheEinkauf(); });
-$("ziel").addEventListener("change", zaehle);
+$("ziel").addEventListener("change", ladeStand);
 $("zumeinkauf").addEventListener("click", () => { location.hash = "einkauf"; });
 $("einkaufzurueck").addEventListener("click", () => { location.hash = ""; });
 $("vorratspeichern").addEventListener("click", async () => {
@@ -783,19 +827,19 @@ $("einkaufsenden").addEventListener("click", async () => {
   const b = $("einkaufsenden");
   b.disabled = true; b.textContent = "Wird gesendet ...";
   zeige("einkauffehler", ""); zeige("einkaufstand", "");
-  const offenePosten = postenliste.filter(p => !istDa(p));
+  const offenePosten = postenliste.filter(fehlt);
   try {
-    const d = await api("einkauf/senden", {liste: $("ziel").value, posten: offenePosten.map(p => ({
-      name: p.name, menge: [p.menge, p.notiz].filter(Boolean).join(", ")}))});
+    const d = await api("einkauf/senden", {liste: $("ziel").value, plan: planKennung,
+      posten: offenePosten.map(p => ({name: p.name, menge: mengeText(p)}))});
     const n = d.gesendet.length;
     if (d.fehler) {
       // Schon Gesendetes abhaken, damit ein zweiter Versuch nichts doppelt einträgt.
       d.gesendet.forEach(name => { haken[name] = true; });
-      merke(); zeigePosten();
+      merke(); await ladeStand();
       zeige("einkauffehler", `${n} von ${offenePosten.length} eingetragen und hier abgehakt. ${d.fehler}`);
     } else {
       zeige("einkaufstand", `${n} ${n === 1 ? "Zutat steht" : "Zutaten stehen"} jetzt auf „${$("ziel").selectedOptions[0].textContent}“.`);
-      wahl = []; haken = {}; genannt = []; ausPlan = []; postenliste = [];
+      wahl = []; haken = {}; genannt = []; ausPlan = []; planKennung = null; postenliste = [];
       merke(); zeigeAuswahl(); ladePosten();
     }
     scrollTo(0, 0);

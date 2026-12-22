@@ -1,3 +1,10 @@
+# 0.7.0
+
+- Zweimal Senden trägt nichts mehr doppelt ein. Die App ändert ihre eigenen Mengen auf der Liste und
+  lässt Einträge anderer stehen.
+- Nach einer Änderung am Wochenplan zeigt die Einkaufsliste, was dazukommt und was nicht mehr nötig ist.
+- Die zuletzt benutzte Liste ist vorausgewählt. Bei mehreren Bring-Listen fragt die App beim ersten Mal.
+
 # 0.6.0
 
 - Der Wochenplan zeigt oben eine Übersicht nach Tagen. Je Tag lässt sich das Gericht ändern, frei

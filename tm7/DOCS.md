@@ -52,8 +52,9 @@ Bilder verstehen.
    - Beim Gericht: **KI-Vorschlag statt diesem** oder **Selbst ersetzen** gilt für alle seine Tage.
      **Früher kochen** und **Später kochen** tauschen die Tage mit dem Nachbargericht.
 4. **Einkaufsliste dazu erstellen** übernimmt alle Gerichte mit den passenden Mengen.
-   Ändert ihr den Plan danach, bietet die Einkaufsliste **Liste anpassen** an. Was schon an Bring
-   gesendet ist, ändert sie dort nicht.
+   Ändert ihr den Plan danach, bietet die Einkaufsliste **Liste anpassen** an. Ist
+   sie schon gesendet, öffnet sie über den Wochenplan neu: Die App ändert dann die Mengen auf der
+   Liste und nennt, was nicht mehr nötig ist.
 
 Gebt den Familiengerichten in Tandoor ein Schlagwort wie „Familie“, dann wählt die App es von selbst
 vor. Rezepte aus Tandoor rechnet sie auf eure Portionen um. Originale aus Cookidoo haben feste Mengen,
@@ -69,7 +70,8 @@ Ob ein Gericht zum Kleinkind passt und wie voll der Mixtopf wird, schätzt die K
 1. **Einkaufsliste erstellen** öffnen, Rezepte und Portionen wählen.
 2. Abhaken, was schon da ist. Was in Tandoor als vorrätig markiert ist oder im **Grundvorrat**
    steht, ist schon abgehakt.
-3. Liste wählen und den Rest senden.
+3. Liste wählen und den Rest senden. Die App merkt sich, was sie eingetragen hat. Von Hand geänderte
+   Einträge überschreibt sie nicht, sondern ergänzt sie.
 
 Für Bring richtet ihr einmal die Integration **Bring!** ein: **Einstellungen > Geräte & Dienste >
 Integration hinzufügen**. Wer sich bei Bring mit Apple, Google oder Facebook anmeldet, legt vorher in
@@ -84,8 +86,8 @@ der Bring-App ein Passwort fest. Andere To-do-Listen in Home Assistant gehen auc
   kann sie dort nur ein leeres Rezept, das sie selbst gerade angelegt hat und nicht füllen konnte.
 - Für den Wochenplan liest sie in Cookidoo die gewählte Liste und deren Rezepte. Dabei ändert sie
   dort nichts.
-- In Home Assistant liest sie die vorhandenen Listen und trägt Zutaten ein, wenn ihr auf den Knopf
-  drückt. Dazu legt sie den Sensor für den Wochenplan an. Technisch bekommt sie dafür Zugriff auf die Schnittstelle von Home Assistant.
+- In Home Assistant liest sie die vorhandenen Listen und deren offene Einträge. Sie ergänzt, ändert
+  oder entfernt Zutaten nur, wenn ihr auf den Knopf drückt. Dazu legt sie den Sensor für den Wochenplan an. Technisch bekommt sie dafür Zugriff auf die Schnittstelle von Home Assistant.
 - Rezepttexte, Screenshots und die Angaben zum Wochenplan gehen an den eingetragenen KI-Anbieter.
 - Alle angemeldeten Nutzer eures Home Assistant können die App öffnen.
 - Zugangsdaten liegen in den Einstellungen der App und damit auch in Home-Assistant-Backups.

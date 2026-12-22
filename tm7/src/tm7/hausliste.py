@@ -60,6 +60,23 @@ class Hauslisten:
             daten["item"] = f"{name} ({menge})"
         await self._anfrage("POST", "services/todo/add_item", daten)
 
+    async def offene(self, kennung: str) -> list[dict[str, Any]]:
+        """Einträge, die noch nicht abgehakt sind."""
+        antwort = await self._anfrage(
+            "POST",
+            "services/todo/get_items?return_response",
+            {"entity_id": kennung, "status": ["needs_action"]},
+        )
+        return json.loads(antwort)["service_response"][kennung]["items"]
+
+    async def aendern(self, kennung: str, uid: str, menge: str) -> None:
+        daten = {"entity_id": kennung, "item": uid, "description": menge}
+        await self._anfrage("POST", "services/todo/update_item", daten)
+
+    async def entfernen(self, kennung: str, uid: str) -> None:
+        daten = {"entity_id": kennung, "item": uid}
+        await self._anfrage("POST", "services/todo/remove_item", daten)
+
     async def zeige(self, kennung: str, zustand: str, merkmale: dict[str, Any]) -> None:
         """Legt einen Sensor an oder erneuert ihn. Nach einem Neustart ist er weg."""
         await self._anfrage("POST", f"states/{kennung}", {"state": zustand, "attributes": merkmale})
