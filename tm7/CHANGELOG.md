@@ -1,3 +1,7 @@
+# 0.5.1
+
+- Der Wochenplan übernimmt bei Cookidoo-Originalen die Portionen aus dem Rezept.
+
 # 0.5.0
 
 - Wochenplan: Die KI wählt Hauptgerichte aus Tandoor und aus der Cookidoo-Merkliste oder einer eigenen

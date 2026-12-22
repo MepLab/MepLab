@@ -65,7 +65,7 @@ def test_cookidoo_original_wird_ganz_gekocht():
     assert g.portionen == 8
     assert g.hinweise == ["Koch das Rezept 2-mal. Das ergibt 8 Portionen, gebraucht werden etwa 5."]
     sechs = {**ORIGINAL, "servings": 6}
-    assert berechne(sechs, Wahl(id="r7", reicht_fuer=6), VORGABEN).hinweise == []
+    assert berechne(sechs, Wahl(id="r7", reicht_fuer=5), VORGABEN).hinweise == []
 
 
 def test_ki_muss_vorhandene_rezepte_waehlen():

@@ -144,6 +144,9 @@ def kochbar(rezepte: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def berechne(rezept: dict[str, Any], wahl: Wahl, vorgaben: Vorgaben) -> Gericht:
     """Mengen und Durchgänge rechnet die App selbst, von der KI kommen nur Schätzwerte."""
     laut_rezept = portionen_von(rezept)
+    if rezept.get("link") and "portion" in (rezept.get("servings_text") or "").casefold():
+        # Auf die Angabe von Cookidoo ist mehr Verlass als auf eine Schätzung.
+        wahl = wahl.model_copy(update={"reicht_fuer": laut_rezept})
     mal = vorgaben.esser / wahl.reicht_fuer
     if rezept.get("link"):
         # Geführte Originale haben feste Mengen. Bis zu einem Zehntel weniger ist in Ordnung.
