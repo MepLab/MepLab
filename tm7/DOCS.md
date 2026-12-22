@@ -25,8 +25,8 @@ Ein Chat-Abo reicht nicht, ihr braucht einen API-Schlüssel. Abgerechnet wird na
 ## Was die App darf und was nicht
 
 - Tandoor liest sie nur.
-- In Cookidoo legt sie nur etwas an oder ändert es, wenn ihr auf den Knopf drückt. Sie löscht dort
-  nichts.
+- In Cookidoo legt sie nur etwas an oder ändert es, wenn ihr auf den Knopf drückt. Löschen
+  kann sie dort nur ein leeres Rezept, das sie selbst gerade angelegt hat und nicht füllen konnte.
 - Der Rezepttext geht zur Umwandlung an den eingetragenen KI-Anbieter.
 - Alle angemeldeten Nutzer eures Home Assistant können die App öffnen.
 - Zugangsdaten liegen in den Einstellungen der App und damit auch in Home-Assistant-Backups.

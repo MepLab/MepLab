@@ -1,5 +1,11 @@
 """Geprüfte Rezepte als eigene Rezepte in Cookidoo anlegen."""
 
+import asyncio
+import logging
+from contextlib import suppress
+from http import HTTPStatus
+from typing import Any
+
 import aiohttp
 from cookidoo_api import (
     Cookidoo,
@@ -11,6 +17,7 @@ from cookidoo_api import (
     CookidooIngredientAnnotation,
     CookidooInstruction,
     CookidooModeAnnotation,
+    CookidooRequestException,
     CookidooTemperatureSetting,
     CookidooTTSAnnotation,
     CookidooUpdateCustomRecipe,
@@ -25,6 +32,12 @@ from cookidoo_api import (
 from .anzeige import einstellung_text, schritt_text
 from .fehler import TM7Fehler
 from .modell import Einstellung, Original, Rezeptdatei, Schritt
+
+_LOG = logging.getLogger(__name__)
+
+# Cookidoo braucht nach dem Anlegen einen Moment, bis sich das leere Rezept füllen lässt.
+WARTEZEITEN = (3, 5, 10)
+VORUEBERGEHEND = {HTTPStatus.NOT_FOUND, HTTPStatus.CONFLICT, HTTPStatus.TOO_MANY_REQUESTS}
 
 MODI = {
     "kneten": ThermomixMode.DOUGH,
@@ -105,23 +118,54 @@ def cookidoo_rezept(datei: Rezeptdatei) -> CookidooCreateCustomRecipe:
     )
 
 
+class CookidooZugang(Cookidoo):
+    """Füllt neue Rezepte mit Geduld und meldet, was Cookidoo an einem Rezept stört."""
+
+    neu = False
+    rezept_id: str | None = None
+    gefuellt = False
+
+    async def _patch_custom_recipe(self, recipe_id: str, payload: Any, operation: str) -> None:
+        self.rezept_id = recipe_id
+        await self._ensure_endpoints()
+        url = self.api_endpoint / self._path("customer-recipes:recipe-details").format(
+            **self.localization.__dict__, id=recipe_id
+        )
+        kopf = {**self._api_headers, "CONTENT-TYPE": "application/json"}
+        wartezeiten = WARTEZEITEN if self.neu else (0, *WARTEZEITEN[:1])
+        for versuch, pause in enumerate(wartezeiten, 1):
+            await asyncio.sleep(pause)
+            await self._ensure_token()
+            # Eigene Anfrage, weil die Bibliothek Status und Begründung verschluckt.
+            async with self._session.patch(url, headers=kopf, json=payload) as r:
+                if r.status < 400:
+                    self.gefuellt = True
+                    return
+                text = " ".join((await r.text()).split())[:300]
+                status = r.status
+            _LOG.warning("Cookidoo antwortet auf Versuch %s mit %s: %s", versuch, status, text)
+            if status not in VORUEBERGEHEND and status < 500:
+                break
+        raise CookidooRequestException(f"Das Rezept wurde abgelehnt (Fehler {status}): {text}")
+
+
 async def _angemeldet(
     session: aiohttp.ClientSession, email: str, passwort: str, land: str, sprache: str
-) -> Cookidoo:
+) -> CookidooZugang:
     orte = await get_localization_options(country=land, language=sprache)
     if not orte:
         raise TM7Fehler(f"Cookidoo kennt die Kombination {land}/{sprache} nicht.")
-    cookidoo = Cookidoo(
+    cookidoo = CookidooZugang(
         session, CookidooConfig(localization=orte[0], email=email, password=passwort)
     )
     await cookidoo.login()
     return cookidoo
 
 
-def _fehler(e: Exception) -> TM7Fehler:
-    notizen = " ".join(getattr(e, "__notes__", []))
-    if "Orphaned" in notizen:
-        notizen += " Bitte das leere Rezept in Cookidoo unter „Meine Kreationen“ löschen."
+def _fehler(e: Exception, aufgeraeumt: bool = False) -> TM7Fehler:
+    notizen = ""
+    if any("Orphaned" in n for n in getattr(e, "__notes__", [])) and not aufgeraeumt:
+        notizen = "Bitte das leere Rezept in Cookidoo unter „Meine Kreationen“ löschen."
     return TM7Fehler(f"Cookidoo: {e or type(e).__name__} {notizen}".strip())
 
 
@@ -139,7 +183,18 @@ async def lege_an(datei: Rezeptdatei, email: str, passwort: str, land: str, spra
     async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as session:
         try:
             cookidoo = await _angemeldet(session, email, passwort, land, sprache)
-            return (await cookidoo.create_custom_recipe(rezept)).id
+            cookidoo.neu = True
+            try:
+                return (await cookidoo.create_custom_recipe(rezept)).id
+            except (CookidooException, aiohttp.ClientError, TimeoutError) as e:
+                if cookidoo.rezept_id is None:
+                    raise
+                if cookidoo.gefuellt:  # nur das abschließende Nachlesen schlug fehl
+                    return cookidoo.rezept_id
+                with suppress(CookidooException, aiohttp.ClientError, TimeoutError):
+                    await cookidoo.remove_custom_recipe(cookidoo.rezept_id)
+                    raise _fehler(e, aufgeraeumt=True) from e
+                raise
         except (CookidooException, aiohttp.ClientError, TimeoutError) as e:
             raise _fehler(e) from e
 
