@@ -78,6 +78,9 @@ class Eintrag(Streng):
     tandoor_id: int | None = None
     # Nur bei Links von KptnCook, damit nichts doppelt nach Tandoor kommt.
     kptncook_id: str | None = None
+    # Nur bei Originalen aus Cookidoo: Kennung und Text für den Schritt „TM7-Fassung“.
+    cookidoo_id: str | None = None
+    tm7_text: str | None = None
 
 
 def zahlen(text: str) -> set[float]:

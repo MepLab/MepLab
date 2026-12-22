@@ -124,8 +124,11 @@ dialog.blatt{width:min(560px,100vw);max-width:100vw;max-height:90vh;margin:auto 
 .blattinhalt .zeile{padding:8px 16px}
 .tagwahl label{display:flex;align-items:center;gap:14px;min-height:52px;margin:0;padding:6px 16px;cursor:pointer}
 .tagwahl input{flex:none;width:24px;height:24px;min-height:0;margin:0;accent-color:var(--akzent)}
-#kptnfuss{position:sticky;bottom:0;padding:12px 0;background:var(--karte)}
-#kptnliste .bild{width:56px;height:56px}
+#kptnfuss,#cookfuss{position:sticky;bottom:0;padding:12px 0;background:var(--karte)}
+#kptnliste .bild,#cookliste .bild{width:56px;height:56px}
+.gross{width:100%;height:240px;border-radius:16px;margin:12px 0}
+.gross.ohne{display:none}
+.zubereitung li{white-space:pre-line}
 .tagwahl small{display:block;color:var(--leise)}
 dialog{width:min(560px,calc(100vw - 24px));max-height:min(85vh,720px);border:1px solid var(--linie);border-radius:12px;padding:0;background:var(--grund);color:var(--text);overflow:hidden}
 dialog[open]{display:flex;flex-direction:column}
@@ -165,6 +168,7 @@ dialog h2{margin:0;overflow-wrap:anywhere}
   <button id="zurueck" class="link">Zurück zu den Rezepten</button>
   <h1 id="name" tabindex="-1"></h1>
   <p id="eckdaten" class="leise"></p>
+  <div id="ansichtwahl" class="chips" role="group" aria-label="Ansicht" hidden></div>
   <div id="stand" class="meldung gut" role="status" hidden></div>
   <div id="fehler" class="meldung rot" role="alert" hidden></div>
   <div id="inhalt"></div>
@@ -242,6 +246,16 @@ dialog h2{margin:0;overflow-wrap:anywhere}
     <div id="kptnfuss" hidden><button type="button" class="haupt breit" id="kptnholen"></button></div>
   </div>
 </dialog>
+<dialog id="cook" class="blatt" aria-labelledby="cooktitel">
+  <div class="blattkopf"><div><h2 id="cooktitel">Cookidoo-Merkliste</h2></div><button type="button" class="zu" data-zu aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="blattinhalt">
+    <p class="leise">Die KI schreibt die Schritte für Herd und Ofen um. Mengen und Zutaten bleiben, das Original bleibt in Cookidoo.</p>
+    <div id="cookfehler" class="meldung rot" role="alert" hidden></div>
+    <div id="cookstand" class="meldung gut" role="status" hidden></div>
+    <div id="cookliste"></div>
+    <div id="cookfuss" hidden><button type="button" class="haupt breit" id="cookholen"></button></div>
+  </div>
+</dialog>
 <dialog id="planfenster" class="blatt" aria-labelledby="planfenstertitel">
   <div class="blattkopf"><div><h2 id="planfenstertitel">Neuer Plan</h2><span class="leise">Einmal kochen, mehrere Tage essen.</span></div><button type="button" class="zu" data-zu aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="blattinhalt">
@@ -284,7 +298,7 @@ dialog h2{margin:0;overflow-wrap:anywhere}
 "use strict";
 const $ = id => document.getElementById(id);
 const kommazahl = n => String(+n.toFixed(2)).replace(".", ",");
-let offen = null, uhr = null, wartete = false;
+let offen = null, tm7Ansicht = false, rezeptOrt = 0, uhr = null, wartete = false;
 
 function el(art, text, klasse) {
   const e = document.createElement(art);
@@ -366,7 +380,7 @@ function zeigeSammlung() {
   raster.append(...alle.map(r => {
     const f = tm7.get(r.id), b = knopf("", "", () => {
       namen.set(r.id, r.name);
-      if (r.quelle === "Cookidoo") zeigeCookidoo(r); else location.hash = r.id;
+      location.hash = r.id + (filter === "TM7" ? "-tm7" : "");
     });
     const t = el("span", undefined, "text");
     t.append(el("strong", r.name), el("small", !f ? r.quelle : f.fehler ? "TM7-Fassung: Fehler prüfen" : f.cookidoo ? "TM7-Fassung in Cookidoo" : "TM7-Fassung prüfen"));
@@ -404,37 +418,74 @@ $("suchtext").addEventListener("input", () => { clearTimeout(tippuhr); tippuhr =
 $("hinzufuegen").addEventListener("click", () => { zeige("neufehler", ""); $("neuwahl").showModal(); });
 $("neuandere").append(zeile("KptnCook", "Geteilte Links oder Favoriten nach Tandoor holen", () => { $("neuwahl").close(); $("kptn").showModal(); if (!kptnLaeuft) ladeKptn(); }));
 let kptnRunde = 0, kptnLaeuft = false, kptnRezepte = [];
-const kptnHaken = () => [...$("kptnliste").querySelectorAll("input:checked:not(:disabled)")].map(i => i.value);
-function zaehleKptn() {
-  const n = kptnHaken().length;
-  $("kptnholen").disabled = !n || kptnLaeuft;
-  if (!kptnLaeuft) $("kptnholen").textContent = n ? `${n} ${n === 1 ? "Rezept" : "Rezepte"} nach Tandoor holen` : "Wähl Rezepte aus";
+// Fenster zum Ankreuzen und Holen, gleich für KptnCook und Cookidoo. "was" ist der Anfang der ids.
+const haken_ = was => [...$(was + "liste").querySelectorAll("input:checked:not(:disabled)")].map(i => i.value);
+function zaehleWahl(was, laeuft) {
+  const n = haken_(was).length;
+  $(was + "holen").disabled = !n || laeuft;
+  if (!laeuft) $(was + "holen").textContent = n ? `${n} ${n === 1 ? "Rezept" : "Rezepte"} nach Tandoor holen` : "Wähl Rezepte aus";
 }
-function zeigeKptn() {
-  const neue = kptnRezepte.filter(r => r.tandoor_id === null), d = el("div", undefined, "liste tagwahl");
-  for (const r of kptnRezepte) {
+function zeigeWahl(was, rezepte, bildpfad) {
+  const neue = rezepte.filter(r => r.tandoor_id === null), d = el("div", undefined, "liste tagwahl"), n = rezepte.length;
+  for (const r of rezepte) {
     const l = el("label"), i = el("input"), t = el("span");
     i.type = "checkbox"; i.value = r.id; i.checked = i.disabled = r.tandoor_id !== null;
-    i.addEventListener("change", zaehleKptn);
+    i.addEventListener("change", () => zaehleWahl(was, false));
     t.append(el("strong", r.name));
     if (r.tandoor_id !== null) t.append(el("small", "Schon in Tandoor"));
     else if (r.gleicher_name) t.append(el("small", "In Tandoor gibt es schon ein Rezept mit diesem Namen"));
-    l.append(i, bild(r.id, r.name, `api/kptncook/${r.id}/bild`), t); d.append(l);
+    l.append(i, bild(r.id, r.name, bildpfad(r.id)), t); d.append(l);
   }
   const teile = [];
-  const n = kptnRezepte.length;
   if (n) teile.push(el("p", neue.length ? `${n} ${n === 1 ? "Rezept" : "Rezepte"}, ${neue.length} davon noch nicht in Tandoor.` : "Alles davon ist schon in Tandoor.", "leise"));
   if (neue.length > 1) teile.push(knopf("Alle neuen auswählen", "", () => {
     // Bei gleichem Namen liegt das Rezept wahrscheinlich schon in Tandoor.
     const doppelt = new Set(neue.filter(r => r.gleicher_name).map(r => r.id));
-    $("kptnliste").querySelectorAll("input:not(:disabled)").forEach(i => { i.checked = !doppelt.has(i.value); });
-    zaehleKptn();
+    $(was + "liste").querySelectorAll("input:not(:disabled)").forEach(i => { i.checked = !doppelt.has(i.value); });
+    zaehleWahl(was, false);
   }));
   if (n) teile.push(d);
-  $("kptnliste").replaceChildren(...teile);
-  $("kptnfuss").hidden = !neue.length;
-  zaehleKptn();
+  $(was + "liste").replaceChildren(...teile);
+  $(was + "fuss").hidden = !neue.length;
+  zaehleWahl(was, false);
 }
+const geholtText = n => `${n} ${n === 1 ? "Rezept ist" : "Rezepte sind"} jetzt in Tandoor.`;
+const kptnHaken = () => haken_("kptn"), zaehleKptn = () => zaehleWahl("kptn", kptnLaeuft);
+const zeigeKptn = () => zeigeWahl("kptn", kptnRezepte, id => `api/kptncook/${id}/bild`);
+
+// Cookidoo: Die KI schreibt jedes Rezept um, das läuft im Hintergrund weiter.
+$("neuandere").append(zeile("Cookidoo-Merkliste", "Nach Tandoor holen, auch ohne Thermomix kochbar", () => { $("neuwahl").close(); $("cook").showModal(); ladeCook(); }));
+let cookRunde = 0;
+async function ladeCook() {
+  const meine = ++cookRunde, aktuell = () => meine === cookRunde && $("cook").open;
+  zeige("cookfehler", ""); zeige("cookstand", ""); $("cookfuss").hidden = true;
+  $("cookliste").replaceChildren(el("p", "Merkliste wird geladen ...", "leise"));
+  try {
+    let s = await api("cookidoo/holen"), gewartet = false;
+    while (s.laeuft && aktuell()) {
+      gewartet = true;
+      $("cookliste").replaceChildren(el("p", `Rezept ${Math.min(s.fertig + 1, s.gesamt)} von ${s.gesamt} wird geholt und umgeschrieben. Das dauert je Rezept etwa eine halbe Minute, du kannst das Fenster schließen.`));
+      await new Promise(f => setTimeout(f, 2000));
+      if (aktuell()) s = await api("cookidoo/holen");
+    }
+    if (!aktuell()) return;
+    if (gewartet) {
+      zeige("cookstand", [s.geholt && geholtText(s.geholt), ...s.hinweise].filter(Boolean).join(" "));
+      zeige("cookfehler", s.fehler.join(" "));
+      ladeSammlung();
+    }
+    const d = await api("cookidoo/merkliste");
+    if (!aktuell()) return;
+    zeigeWahl("cook", d.rezepte, id => "api/bild/" + id);
+    if (!d.rezepte.length) $("cookliste").replaceChildren(el("p", "Auf eurer Cookidoo-Merkliste steht nichts.", "leise"));
+    else if (d.fehlen) $("cookliste").append(el("p", `${d.fehlen} weitere lädt die App beim nächsten Öffnen.`, "leise"));
+  } catch (e) { if (aktuell()) { $("cookliste").replaceChildren(); zeige("cookfehler", e.message); } }
+}
+$("cookholen").addEventListener("click", async () => {
+  $("cookholen").disabled = true;
+  try { await api("cookidoo/holen", {ids: haken_("cook")}); $("cook").querySelector(".blattinhalt").scrollTo(0, 0); ladeCook(); }
+  catch (e) { zeige("cookfehler", e.message); $("cookholen").disabled = false; }
+});
 async function ladeKptn() {
   const meine = ++kptnRunde;
   zeige("kptnfehler", ""); zeige("kptnstand", ""); $("kptnfuss").hidden = true;
@@ -486,7 +537,7 @@ $("kptnholen").addEventListener("click", async () => {
   }
   kptnLaeuft = false;
   zeigeKptn();
-  zeige("kptnstand", geholt && `${geholt} ${geholt === 1 ? "Rezept ist" : "Rezepte sind"} jetzt in Tandoor.` + (ohneBild.length ? ` Ohne Bild: ${ohneBild.join(", ")}.` : ""));
+  zeige("kptnstand", geholt && geholtText(geholt) + (ohneBild.length ? ` Ohne Bild: ${ohneBild.join(", ")}.` : ""));
   zeige("kptnfehler", fehler.join(" "));
   $("kptn").querySelector(".blattinhalt").scrollTo(0, 0);
   if (geholt) ladeSammlung();
@@ -529,7 +580,7 @@ async function ladeNeues(id) {
   try { d = await api("eingang/" + id); }
   catch (e) { if (neuOffen === id) zeige("neuesfehler", e.message); return; }
   if (neuOffen !== id) return;
-  if (d.tandoor_id !== null) { location.replace("#" + d.tandoor_id); return; }
+  if (d.tandoor_id !== null) { location.replace("#" + d.tandoor_id + (d.original ? "" : "-tm7")); return; }
   const r = d.rezept;
   $("neuesname").textContent = r?.name || "Neues Rezept";
   $("neuesdaten").textContent = r ? [r.portionen && r.portionen + " Portionen", r.arbeitszeit_min && r.arbeitszeit_min + " Min. Arbeit",
@@ -559,7 +610,7 @@ function neuesAnsicht(id, d) {
     r.zutaten.forEach(x => z.append(el("li", [[x.menge === null ? "" : String(+x.menge.toFixed(2)).replace(".", ","), x.einheit, x.name].filter(Boolean).join(" "), x.notiz].filter(Boolean).join(", "))));
     r.schritte.forEach(x => s.append(el("li", x)));
     teile.push(el("h2", "Zutaten"), z, el("h2", "Zubereitung ohne Thermomix"), s, el("h2", "In Tandoor speichern"),
-      el("p", r.eignung === "nicht" ? "Das Rezept kommt nur nach Tandoor." : "Danach erstellt die App die TM7-Fassung. Die prüfst du, bevor sie nach Cookidoo geht."));
+      el("p", d.original ? "Die Schritte sind für Herd und Ofen umgeschrieben. Für den TM7 bleibt das Original in Cookidoo, seine Einstellungen kommen als eigener Schritt mit nach Tandoor." : r.eignung === "nicht" ? "Das Rezept kommt nur nach Tandoor." : "Danach erstellt die App die TM7-Fassung. Die prüfst du, bevor sie nach Cookidoo geht."));
     const k = el("div", undefined, "knoepfe");
     k.append(knopf("In Tandoor speichern", "haupt", async b => {
       b.disabled = true; b.textContent = "Wird gespeichert ..."; zeige("neuesfehler", "");
@@ -567,7 +618,7 @@ function neuesAnsicht(id, d) {
         const a = await api(`eingang/${id}/speichern`, {});
         namen.set(a.id, r.name);
         nachher = `In Tandoor gespeichert. ${a.hinweis ? a.hinweis + " " : ""}`;
-        location.replace("#" + a.id);
+        location.replace("#" + a.id + (d.original ? "" : "-tm7"));
       } catch (e) {
         zeige("neuesfehler", e.message); $("neuesfehler").scrollIntoView({block: "center"});
         b.disabled = false; b.textContent = "In Tandoor speichern";
@@ -608,12 +659,58 @@ $("anmeldung").addEventListener("click", async () => {
 });
 $("zurueck").addEventListener("click", () => { location.hash = "rezepte"; });
 
-async function ladeDetail(id) {
+function ladeDetail(id) {
   clearTimeout(uhr);
+  const w = $("ansichtwahl");
+  w.hidden = typeof id !== "number";
+  w.replaceChildren(...[["Rezept", ""], ["Thermomix", "-tm7"]].map(([text, ende]) => {
+    const b = knopf(text, "", () => { location.replace("#" + id + ende); });
+    b.setAttribute("aria-pressed", tm7Ansicht === (ende !== "")); return b;
+  }));
+  return tm7Ansicht ? ladeTm7(id) : ladeAnsicht(id);
+}
+// Das ganze Rezept zum Lesen, aus Tandoor oder Cookidoo.
+async function ladeAnsicht(id) {
+  let r;
+  const aktuell = () => offen === id && !tm7Ansicht;
+  $("inhalt").replaceChildren(el("p", "Rezept wird geladen ...", "leise"));
+  try { r = await api("ansicht/" + id); }
+  catch (e) { if (aktuell()) { $("inhalt").replaceChildren(); zeige("fehler", e.message); } return; }
+  if (!aktuell()) return;
+  namen.set(id, r.name);
+  if (nachher) { zeige("stand", nachher); nachher = ""; }
+  $("name").textContent = r.name;
+  $("eckdaten").textContent = [r.einheit && !/^portion/i.test(r.einheit) ? `${kommazahl(r.portionen)} ${r.einheit}` : portionenText(r.portionen),
+    r.arbeit && r.arbeit + " Min. Arbeit", r.warten && r.warten + " Min. Warten", r.quelle].filter(Boolean).join(", ");
+  const teile = [], k = el("div", undefined, "knoepfe"), cookidoo = r.quelle === "Cookidoo";
+  if (r.bild) { const b = bild(id, r.name); b.classList.add("gross"); teile.push(b); }
+  if (r.hinweis) teile.push(el("div", r.hinweis, "meldung gelb"));
+  if (cookidoo) {
+    const a = el("a", "In Cookidoo öffnen", "knopf");
+    a.href = r.link; a.target = "_blank"; a.rel = "noopener noreferrer"; k.append(a);
+  }
+  k.append(knopf("Einplanen", "", () => planeEin(id, r.name)),
+    knopf("Zutaten einkaufen", "", () => { nimmRezept(id, r.name); location.hash = "einkauf"; }));
+  if (cookidoo) k.append(r.tandoor_id ? knopf("Fassung in Tandoor ansehen", "", () => { location.hash = r.tandoor_id; }) : knopf("Nach Tandoor holen", "", async b => {
+    b.disabled = true; zeige("fehler", "");
+    try { location.hash = "neu-" + (await api("eingang", {text: r.link})).id; }
+    catch (e) { zeige("fehler", e.message); b.disabled = false; }
+  }));
+  teile.push(k);
+  if (r.beschreibung) teile.push(el("p", r.beschreibung));
+  const z = el("ul", undefined, "zutaten"), s = el("ol", undefined, "eigen zubereitung");
+  r.zutaten.forEach(x => z.append(el("li", x))); r.schritte.forEach(x => s.append(el("li", x)));
+  if (r.zutaten.length) teile.push(el("h2", "Zutaten"), z);
+  if (r.schritte.length) teile.push(el("h2", "Zubereitung"), s);
+  if (!cookidoo && r.link && /^https?:/.test(r.link)) teile.push(quellLink(r.link));
+  $("inhalt").replaceChildren(...teile);
+}
+async function ladeTm7(id) {
   let d;
+  const aktuell = () => offen === id && tm7Ansicht;
   try { d = await api("rezepte/" + id); }
-  catch (e) { if (offen === id) zeige("fehler", e.message); return; }
-  if (offen !== id) return;
+  catch (e) { if (aktuell()) zeige("fehler", e.message); return; }
+  if (!aktuell()) return;
   const r = d.rezept;
   $("name").textContent = r?.name || namen.get(id) || "Rezept " + id;
   $("eckdaten").textContent = r ? `${kommazahl(r.portionen)} Portionen, ${r.arbeitszeit} Min. Arbeit, ${r.gesamtzeit} Min. gesamt` : "";
@@ -626,6 +723,14 @@ async function ladeDetail(id) {
     return;
   }
   if (wartete || nachher) { zeige("stand", nachher); wartete = false; nachher = ""; }
+  if (!r && d.original) {
+    const a = el("a", "In Cookidoo öffnen", "knopf");
+    a.href = d.original; a.target = "_blank"; a.rel = "noopener noreferrer";
+    $("inhalt").replaceChildren(el("p", "Dieses Rezept stammt aus Cookidoo. Dort läuft das Original geführt auf eurem TM7."), a,
+      el("h2", "Andere Mengen"), el("p", "Das Original hat feste Mengen. Braucht ihr andere, erstellt die KI eine eigene TM7-Fassung."),
+      knopf("Eigene TM7-Fassung erstellen", "", b => umwandeln(id, "", b)));
+    return;
+  }
   $("inhalt").replaceChildren(...(r ? rezeptAnsicht(id, r) : [
     el("p", "Dieses Rezept ist noch nicht für den TM7 umgewandelt."),
     knopf("Für den TM7 umwandeln", "haupt", b => umwandeln(id, "", b)),
@@ -876,14 +981,18 @@ function blattGericht(p, g, tagname) {
     a.href = g.link; a.target = "_blank"; a.rel = "noopener noreferrer"; teile.push(a);
   } else if (g.tage.length) {
     const fertig = g.tm7 === g.portionen;
-    teile.push(knopf(fertig ? (g.cookidoo ? "TM7-Fassung öffnen" : "TM7-Fassung prüfen") : `TM7-Fassung für ${portionenText(g.portionen)} erstellen`, "haupt breit", async b => {
+    if (g.original) {
+      const a = el("a", "Original in Cookidoo öffnen", "knopf");
+      a.href = g.original; a.target = "_blank"; a.rel = "noopener noreferrer"; a.style.marginBottom = "8px"; teile.push(a);
+    }
+    teile.push(knopf(fertig ? (g.cookidoo ? "TM7-Fassung öffnen" : "TM7-Fassung prüfen") : `TM7-Fassung für ${portionenText(g.portionen)} erstellen`, g.original ? "breit" : "haupt breit", async b => {
       namen.set(g.id, g.name);
       if (!fertig) {
         b.disabled = true;
         try { await api(`rezepte/${g.id}/umwandeln`, {portionen: g.portionen}); }
         catch (e) { $("blatt").close(); zeige("planfehler", e.message); $("planfehler").scrollIntoView({block: "center"}); return; }
       }
-      location.hash = g.id;
+      location.hash = g.id + "-tm7";
     }));
   }
   if (g.hinweise.length) teile.push(kasten("Zur Menge", g.hinweise, "gelb"));
@@ -899,6 +1008,7 @@ function blattGericht(p, g, tagname) {
     teile.push(h, w);
   }
   const zeilen = [];
+  zeilen.push(zeile("Rezept ansehen", "Zutaten und Zubereitung", () => { location.hash = g.id; }));
   if (g.tage.length) zeilen.push(
     zeile("Anderes Rezept wählen", "Mit Bildern aus Tandoor und Cookidoo", () => waehleSelbst("Statt " + g.name, ziel())),
     zeile("KI etwas vorschlagen lassen", "Passend zu euren Vorräten", () => aenderePlan("tauschen", ziel())));
@@ -928,15 +1038,6 @@ function blattTage(p, g) {
     el("h2", "An welchen Tagen esst ihr das?"), ul, knopf("Fertig", "haupt breit", () => $("blatt").close())];
 }
 // Aus den Rezepten heraus: Gericht ansehen oder einem Tag zuordnen.
-function zeigeCookidoo(r) {
-  blatt = null; blattKopf(r.id, r.name, "Original aus Cookidoo");
-  const a = el("a", "In Cookidoo öffnen", "knopf");
-  a.href = r.link; a.target = "_blank"; a.rel = "noopener noreferrer";
-  $("blattinhalt").replaceChildren(a, aktionen(
-    zeile("Einplanen", "Tag im Wochenplan wählen", () => planeEin(r.id, r.name)),
-    zeile("Zutaten einkaufen", "In die Einkaufsliste übernehmen", () => { nimmRezept(r.id, r.name); location.hash = "einkauf"; })));
-  $("blatt").showModal();
-}
 async function planeEin(id, name) {
   blatt = null; blattKopf(id, name, "Für welchen Tag?");
   $("blattinhalt").replaceChildren(el("p", "Wochenplan wird geladen ...", "leise"));
@@ -1185,7 +1286,12 @@ function wechsel() {
   clearTimeout(uhr);
   const ort = location.hash.slice(1);
   neuOffen = ort.startsWith("neu-") ? ort.slice(4) : null;
-  offen = Number(ort) || null;
+  const rezept = /^(r?\d+)(-tm7)?$/.exec(ort);
+  offen = !rezept ? null : rezept[1][0] === "r" ? rezept[1] : Number(rezept[1]);
+  tm7Ansicht = Boolean(rezept?.[2]);
+  // Nach dem Ansehen eines Rezepts geht es an derselben Stelle der Liste weiter.
+  if (!$("rezepte").hidden) rezeptOrt = scrollY;
+  const vomRezept = !$("detail").hidden;
   const seite = neuOffen !== null ? "neues" : offen !== null ? "detail" : ort in SEITEN ? ort : "woche";
   planOffen = seite === "woche";
   Object.keys(TITEL).forEach(s => { $(s).hidden = s !== seite; });
@@ -1193,7 +1299,7 @@ function wechsel() {
   document.querySelectorAll(".reiter a").forEach(a => {
     if (a.hash === "#" + reiter) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
-  scrollTo(0, 0);
+  scrollTo(0, seite === "rezepte" && vomRezept ? rezeptOrt : 0);
   if (seite === "neues") {
     $("neuesname").textContent = "Neues Rezept"; $("neuesdaten").textContent = "";
     $("neuesinhalt").replaceChildren(); zeige("neuesstand", ""); zeige("neuesfehler", "");

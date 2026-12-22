@@ -110,6 +110,9 @@ def test_favoriten_holen(tmp_path, monkeypatch):
         rezepte = [{"id": i, "name": d["name"]} for i, d in angelegt.items()]
         return web.json_response({"results": [{"id": 1, "name": "Kürbissuppe"}, *rezepte]})
 
+    async def eins(r):
+        return web.json_response({}, status=200 if int(r.match_info["id"]) in angelegt else 404)
+
     async def anlegen(r):
         await asyncio.sleep(0.02)
         angelegt[100 + len(angelegt)] = await r.json()
@@ -133,6 +136,7 @@ def test_favoriten_holen(tmp_path, monkeypatch):
         dienste.router.add_post("/recipes/search", suchen)
         dienste.router.add_get("/api/recipe/", liste)
         dienste.router.add_post("/api/recipe/", anlegen)
+        dienste.router.add_get("/api/recipe/{id}/", eins)
         dienste.router.add_put("/api/recipe/{id}/image/", bild)
         async with TestServer(dienste) as server:
             url = str(server.make_url("")).rstrip("/")

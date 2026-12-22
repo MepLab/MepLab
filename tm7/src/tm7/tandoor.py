@@ -149,6 +149,17 @@ class Tandoor:
 
         return await asyncio.gather(*map(hole, nummern)), len(kurz)
 
+    async def gibt_es(self, rezept_id: int) -> bool:
+        try:
+            async with self._session.get(
+                f"{self._url}/api/recipe/{rezept_id}/", headers=self._headers
+            ) as antwort:
+                if antwort.status in (200, 404):
+                    return antwort.status == 200
+                raise TM7Fehler(f"Tandoor meldet Fehler {antwort.status}.")
+        except (aiohttp.ClientError, TimeoutError) as e:
+            raise TM7Fehler(f"Tandoor ist nicht erreichbar: {e}") from e
+
     async def alle_namen(self) -> dict[int, str]:
         namen: dict[int, str] = {}
         for seite in range(1, 101):

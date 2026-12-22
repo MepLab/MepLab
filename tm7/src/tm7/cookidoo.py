@@ -1,10 +1,12 @@
 """Geprüfte Rezepte als eigene Rezepte in Cookidoo anlegen."""
 
 import asyncio
+import html
 import json
 import logging
 import re
 import time
+from collections.abc import AsyncGenerator
 from contextlib import suppress
 from io import BytesIO
 from typing import Any
@@ -65,6 +67,10 @@ BILD_KANTE = 1600
 VORSCHAU_FORMAT = "t_web_rdp_recipe_584x480_1_5x"
 MERKLISTE_FORMAT = "application/vnd.vorwerk.organize.bookmark.mobile+json"
 ORIGINAL = re.compile(r"r\d+")
+ORIGINAL_LINK = re.compile(r"https?://(?:www\.)?cookidoo\.[a-z.]+/recipes/recipe/[\w-]+/(r\d+)\b")
+# Cookidoo setzt Gerätesymbole als eigene Schriftzeichen in den Text.
+SYMBOLE = {"\ue001": "Teig kneten", "\ue002": "Sanftrührstufe", "\ue003": "Linkslauf"}
+EIGENE_ZEICHEN = re.compile(r"[\ue000-\uf8ff]")
 
 MODI = {
     "kneten": ThermomixMode.DOUGH,
@@ -220,14 +226,16 @@ class CookidooZugang(Cookidoo):
 
     async def original(self, kennung: str) -> dict[str, Any]:
         """Ein Original-Rezept in der Form, die Tandoor liefert."""
+        return (await self.original_mit_schritten(kennung))[0]
+
+    async def original_mit_schritten(self, kennung: str) -> tuple[dict[str, Any], list[str]]:
         await self._ensure_endpoints()
         url = self.api_endpoint / self._path("recipe:details").format(
             **self.localization.__dict__, id=kennung
         )
         daten: Any = await self._request_json("get", url, "loading recipe details")
-        return wie_tandoor(
-            daten, str(self.api_endpoint / f"recipes/recipe/{self.localization.language}/{kennung}")
-        )
+        link = str(self.api_endpoint / f"recipes/recipe/{self.localization.language}/{kennung}")
+        return wie_tandoor(daten, link), zubereitung(daten)
 
     async def setze_bild(self, recipe_id: str, jpeg: bytes) -> None:
         zeit = int(time.time())
@@ -265,6 +273,28 @@ def bildadresse(daten: dict[str, Any]) -> str | None:
         if adresse.startswith("https://"):
             return adresse.replace("{transformation}", VORSCHAU_FORMAT)
     return None
+
+
+def klartext(markup: str) -> str:
+    text = re.sub(r"<br\s*/?>|</(?:p|li|div)>", " ", markup, flags=re.IGNORECASE)
+    text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    for zeichen, wort in SYMBOLE.items():
+        text = text.replace(zeichen, wort)
+    if fremd := set(EIGENE_ZEICHEN.findall(text)):
+        _LOG.info("Unbekannte Cookidoo-Symbole: %s", sorted(f"{ord(z):x}" for z in fremd))
+        text = EIGENE_ZEICHEN.sub("", text)
+    return " ".join(text.split())
+
+
+def zubereitung(daten: dict[str, Any]) -> list[str]:
+    schritte = []
+    for gruppe in daten.get("recipeStepGroups") or []:
+        texte = [klartext(s.get("formattedText") or "") for s in gruppe.get("recipeSteps") or []]
+        texte = [t for t in texte if t]
+        if texte and (titel := klartext(gruppe.get("title") or "")):
+            texte[0] = f"{titel}: {texte[0]}"
+        schritte += texte
+    return schritte
 
 
 def wie_tandoor(daten: dict[str, Any], link: str) -> dict[str, Any]:
@@ -387,6 +417,28 @@ async def lies_originale(
             raise _fehler(e) from e
         except (AttributeError, KeyError, TypeError) as e:
             raise TM7Fehler("Cookidoo liefert die Liste in einem unbekannten Format.") from e
+
+
+async def lies_zubereitungen(
+    kennungen: list[str], email: str, passwort: str, land: str, sprache: str
+) -> AsyncGenerator[tuple[str, tuple[dict[str, Any], list[str]] | TM7Fehler]]:
+    """Rezept und Schritte nacheinander. Ein Fehler betrifft nur das eine Rezept."""
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as session:
+        try:
+            cookidoo = await _angemeldet(session, email, passwort, land, sprache)
+        except (CookidooException, aiohttp.ClientError, TimeoutError) as e:
+            raise _fehler(e) from e
+        for kennung in kennungen:
+            fund: tuple[dict[str, Any], list[str]] | TM7Fehler
+            try:
+                fund = await cookidoo.original_mit_schritten(kennung)
+                if not fund[1]:
+                    fund = TM7Fehler("Cookidoo liefert zu diesem Rezept keine Schritte.")
+            except (CookidooException, aiohttp.ClientError, TimeoutError) as e:
+                fund = _fehler(e)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                fund = TM7Fehler("Cookidoo liefert dieses Rezept in einem unbekannten Format.")
+            yield kennung, fund
 
 
 async def lies_nach(

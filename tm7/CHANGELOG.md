@@ -1,3 +1,9 @@
+# 0.11.0
+
+- Ein Tipp auf ein Rezept zeigt jetzt das ganze Rezept mit Bild, Zutaten und Zubereitung.
+- Rezepte von der Cookidoo-Merkliste lassen sich nach Tandoor holen. Die KI schreibt die Schritte so um,
+  dass sie ohne Thermomix gelingen, das Original bleibt in Cookidoo.
+
 # 0.10.1
 
 - Rezepte aus KptnCook lassen sich unter **Rezepte > Hinzufügen** nach Tandoor holen, mit Bild und ohne

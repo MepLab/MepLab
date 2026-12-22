@@ -56,6 +56,23 @@ KptnCook bietet dafür nichts Offizielles an, es kann also ausfallen, wenn sich 
 Rezepte sind nur für euch gedacht, nicht zum Weiterveröffentlichen. Grundlage ist das freie Werkzeug
 [kptncook](https://github.com/ephes/kptncook) (MIT-Lizenz).
 
+### Rezepte aus Cookidoo
+
+**Rezepte > Hinzufügen > Cookidoo-Merkliste** zeigt eure gemerkten Originale zum Ankreuzen. Die App holt
+sie nach Tandoor, ohne Doppelte. Mengen und Zutaten kommen direkt aus Cookidoo, die KI schreibt nur die
+Schritte für Herd und Ofen um. Bitte vor dem ersten Kochen kurz gegenlesen. Die Schritte mit den
+Geräte-Einstellungen stehen in Tandoor getrennt als letzter Schritt „TM7-Fassung“. Für den TM7 öffnet ihr
+weiter das Original in Cookidoo.
+
+Ein einzelnes Rezept geht auch über seinen Cookidoo-Link oder über **Nach Tandoor holen** auf seiner
+Seite. Dann seht ihr das Ergebnis vor dem Speichern. Die Rezepte sind Abo-Inhalte und nur für euch
+gedacht.
+
+## Rezepte ansehen
+
+Ein Tipp auf ein Rezept zeigt Bild, Zutaten und Zubereitung. Bei Rezepten aus Tandoor wechselt ihr oben
+zwischen **Rezept** und **Thermomix**. Dort erstellt, prüft und sendet ihr die TM7-Fassung.
+
 ## Wochenplan
 
 1. Unter **Woche** auf **Neuer Plan** tippen und eintragen, was im Kühlschrank ist, was ihr euch wünscht

@@ -8,7 +8,7 @@ import os
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from contextlib import suppress
+from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from importlib.resources import files
@@ -19,21 +19,23 @@ import aiohttp
 from aiohttp import web
 from pydantic import ValidationError
 
-from . import config, kptncook, merkzettel, teilen
+from . import config, klassisch, kptncook, merkzettel, teilen
 from .anzeige import einstellung_text, tandoor_text, zahl
 from .cookidoo import (
     ORIGINAL,
+    ORIGINAL_LINK,
     aktualisiere,
     als_jpeg,
     lege_an,
     lies_listen,
     lies_nach,
     lies_originale,
+    lies_zubereitungen,
     teste_anmeldung,
     uebertrage_bild,
 )
 from .dienste import cookidoo_zugang, ki, lade, speichere, tandoor
-from .eingang import Eintrag, lies_rezept, pruefe_uebernahme
+from .eingang import Eintrag, Normalrezept, lies_rezept, pruefe_uebernahme
 from .einkauf import namen, portionen_von, sammle
 from .fehler import TM7Fehler
 from .hausliste import Hauslisten
@@ -75,6 +77,18 @@ _LOG = logging.getLogger("tm7")
 
 
 @dataclass
+class Uebertragung:
+    """Cookidoo-Rezepte auf dem Weg nach Tandoor. Je Rezept schreibt die KI die Schritte um."""
+
+    gesamt: int
+    geholt: int = 0
+    fertig: int = 0
+    fehler: list[str] = field(default_factory=list)
+    hinweise: list[str] = field(default_factory=list)
+    aufgabe: asyncio.Task[None] | None = None
+
+
+@dataclass
 class Zustand:
     ordner: Path
     erlaubt: set[str]
@@ -91,6 +105,7 @@ class Zustand:
     konto: kptncook.KptnCook | None = None
     favoriten: dict[str, dict[str, Any]] = field(default_factory=dict)
     uebernahme: asyncio.Lock = field(default_factory=asyncio.Lock)
+    uebertragung: Uebertragung | None = None
 
     def pfad(self, rezept_id: int) -> Path:
         return self.ordner / f"{rezept_id}.json"
@@ -113,6 +128,7 @@ class Zustand:
 
     @property
     def uebernommen(self) -> Path:
+        """Aus KptnCook und Cookidoo Geholtes. Der Name stammt aus der Zeit nur mit KptnCook."""
         return self.ordner.parent / "kptncook.json"
 
     @property
@@ -202,12 +218,25 @@ async def rezepte(request: web.Request) -> web.Response:
     return web.json_response(liste)
 
 
+def cookidoo_link(app: web.Application, rezept_id: int) -> str | None:
+    """Das Original in Cookidoo, wenn das Tandoor-Rezept von dort stammt."""
+    da = kptncook.lies_merkliste(app[ZUSTAND].uebernommen)
+    original = next((k for k, i in da.items() if i == rezept_id and ORIGINAL.fullmatch(k)), None)
+    if original is None:
+        return None
+    if gemerkt := lies_gemerkte(app).get(original):
+        return gemerkt["link"]
+    _, _, land, sprache = cookidoo_zugang()
+    return f"https://cookidoo.{land}/recipes/recipe/{sprache}/{original}"
+
+
 async def rezept(request: web.Request) -> web.Response:
     zustand, rezept_id = request.app[ZUSTAND], nummer(request)
     ergebnis: dict[str, Any] = {
         "id": rezept_id,
         "laeuft": rezept_id in zustand.laufend,
         "meldung": zustand.fehler.get(rezept_id),
+        "original": cookidoo_link(request.app, rezept_id),
         "rezept": None,
     }
     if zustand.pfad(rezept_id).is_file():
@@ -569,6 +598,7 @@ async def plan(request: web.Request) -> web.Response:
         datei = lade(pfad) if pfad and pfad.is_file() else None
         gericht["tm7"] = datei.original.portionen if datei else None
         gericht["cookidoo"] = bool(datei and datei.cookidoo_id)
+        gericht["original"] = None if gericht["link"] else cookidoo_link(request.app, gericht["id"])
         if hinweis := lagerhinweis(aktuell.gericht(gericht["id"])):
             gericht["hinweise"].append(hinweis)
     if aktuell:
@@ -608,7 +638,10 @@ async def auswahl_fuer(
                 app[ZUSTAND].originale.write_text(json.dumps(bekannt), encoding="utf-8")
             da = [bekannt[n] for n in nummern if n in bekannt]
             _LOG.info("Cookidoo-Liste: %s Rezepte, %s davon gelesen.", len(nummern), len(da))
-            daten = [*daten, *da]
+            # Schon nach Tandoor geholte Originale kämen sonst doppelt in die Auswahl.
+            in_tandoor = {r["id"] for r in daten}
+            geholt = kptncook.lies_merkliste(app[ZUSTAND].uebernommen)
+            daten = [*daten, *(r for r in da if geholt.get(r["id"]) not in in_tandoor)]
             if len(da) < len(nummern):
                 hinweise.append(
                     f"Aus Cookidoo kamen {len(da)} von {len(nummern)} Rezepten in die Auswahl. "
@@ -890,6 +923,9 @@ def starte_lesen(
             if kptncook.ist_link(eintrag.link) and not eintrag.text and not eintrag.bilder:
                 await lies_kptncook(app, eintrag)
                 return
+            if ORIGINAL_LINK.match(eintrag.link or "") and not eintrag.text and not eintrag.bilder:
+                await lies_cookidoo(app, eintrag)
+                return
             if eintrag.link and not eintrag.text and not eintrag.bilder:
                 fund = await lies_link(eintrag.link)
                 eintrag.text, eintrag.bildadresse = fund.text, fund.bild
@@ -985,6 +1021,7 @@ async def eingang_eintrag(request: web.Request) -> web.Response:
             "warnungen": e.warnungen,
             "fehler": e.fehler or (None if e.rezept else "Das Lesen wurde unterbrochen."),
             "tandoor_id": e.tandoor_id,
+            "original": e.cookidoo_id is not None,
         }
     )
 
@@ -1008,30 +1045,57 @@ async def eingang_speichern(request: web.Request) -> web.Response:
         return web.json_response({"id": e.tandoor_id, "hinweis": None})
     zustand.speichert.add(e.id)
     try:
-        ziel = tandoor(request.app[SITZUNG])
-        async with zustand.uebernahme:
-            da = kptncook.lies_merkliste(zustand.uebernommen)
-            e.tandoor_id = da.get(e.kptncook_id)
-            if e.tandoor_id is None:
-                e.tandoor_id = await ziel.lege_an(e.rezept, e.link)
-                if e.kptncook_id:
-                    da[e.kptncook_id] = e.tandoor_id
-                    zustand.uebernommen.write_text(json.dumps(da), encoding="utf-8")
+        e.tandoor_id, hinweis = await uebernimm(
+            request.app,
+            e.rezept,
+            e.link,
+            e.bildadresse,
+            e.kptncook_id or e.cookidoo_id,
+            e.tm7_text,
+        )
         e.bilder = []
         sichere(request.app, e)
     finally:
         zustand.speichert.discard(e.id)
-    hinweis = None
-    if e.bildadresse:
-        try:
-            bild = await lade_bild(e.bildadresse)
-            await ziel.setze_bild(e.tandoor_id, await asyncio.to_thread(als_jpeg, bild))
-        except TM7Fehler as f:
-            _LOG.warning("Bild zu Rezept %s: %s", e.tandoor_id, f)
-            hinweis = "Das Bild kam nicht mit. Du kannst es in Tandoor selbst hinzufügen."
-    if e.rezept.eignung != "nicht":
+    if e.rezept.eignung != "nicht" and not e.cookidoo_id:
         starte_umwandlung(request.app, e.tandoor_id)
     return web.json_response({"id": e.tandoor_id, "hinweis": hinweis})
+
+
+async def uebernimm(
+    app: web.Application,
+    rezept: Normalrezept,
+    link: str | None,
+    bildadresse: str | None,
+    herkunft: str | None = None,
+    tm7_text: str | None = None,
+) -> tuple[int, str | None]:
+    """Legt ein Rezept in Tandoor an. Mit herkunft nie zweimal, außer es ist dort gelöscht."""
+    zustand, ziel = app[ZUSTAND], tandoor(app[SITZUNG])
+    async with zustand.uebernahme:
+        da = kptncook.lies_merkliste(zustand.uebernommen)
+        if herkunft in da and await ziel.gibt_es(da[herkunft]):
+            return da[herkunft], None
+        nummer = await ziel.lege_an(rezept, link)
+        if herkunft:
+            da[herkunft] = nummer
+            zustand.uebernommen.write_text(json.dumps(da), encoding="utf-8")
+    hinweise = []
+    if tm7_text:
+        try:
+            await ziel.setze_tm7_schritt(nummer, tm7_text)
+        except TM7Fehler as e:
+            _LOG.warning("TM7-Schritt zu Rezept %s: %s", nummer, e)
+            hinweise.append("Die Einstellungen für den TM7 stehen nicht mit in Tandoor.")
+    if bildadresse:
+        try:
+            bild = await lade_bild(bildadresse)
+            await ziel.setze_bild(nummer, await asyncio.to_thread(als_jpeg, bild))
+        except TM7Fehler:
+            # Die Bildadresse kann einen Schlüssel enthalten, deshalb steht sie nicht im Protokoll.
+            _LOG.warning("Das Bild zu Rezept %s kam nicht mit.", nummer)
+            hinweise.append("Das Bild kam nicht mit. Du kannst es in Tandoor selbst hinzufügen.")
+    return nummer, " ".join(hinweise) or None
 
 
 async def eingang_loeschen(request: web.Request) -> web.Response:
@@ -1058,13 +1122,9 @@ def kptncook_eingerichtet() -> bool:
     return bool(config.optional("KPTNCOOK_EMAIL") and config.optional("KPTNCOOK_PASSWORT"))
 
 
-async def kptncook_auswahl(
-    app: web.Application, rezepte: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Merkt sich die Rezepte zum Übernehmen und sagt, was schon in Tandoor liegt."""
+async def abgleich(app: web.Application, namen: dict[str, str]) -> list[dict[str, Any]]:
+    """Sagt zu fremden Rezepten, ob sie schon in Tandoor liegen."""
     zustand = app[ZUSTAND]
-    neu = {kptncook.rezept_kennung(r): r for r in rezepte}
-    zustand.favoriten |= neu
     async with zustand.uebernahme:
         # In Tandoor gelöschte Rezepte lassen sich wieder holen.
         vorhanden = await tandoor(app[SITZUNG]).alle_namen()
@@ -1076,13 +1136,22 @@ async def kptncook_auswahl(
     liste = [
         {
             "id": k,
-            "name": (n := kptncook.name(r)),
+            "name": n,
             "tandoor_id": da.get(k),
             "gleicher_name": k not in da and n.casefold() in namen_da,
         }
-        for k, r in neu.items()
+        for k, n in namen.items()
     ]
     return sorted(liste, key=lambda x: x["name"].casefold())
+
+
+async def kptncook_auswahl(
+    app: web.Application, rezepte: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Merkt sich die Rezepte zum Übernehmen."""
+    neu = {kptncook.rezept_kennung(r): r for r in rezepte}
+    app[ZUSTAND].favoriten |= neu
+    return await abgleich(app, {k: kptncook.name(r) for k, r in neu.items()})
 
 
 async def kptncook_liste(request: web.Request) -> web.Response:
@@ -1160,26 +1229,172 @@ async def kptncook_bild(request: web.Request) -> web.StreamResponse:
 
 
 async def kptncook_uebernehmen(request: web.Request) -> web.Response:
-    """Legt einen Favoriten in Tandoor an, aber nie zweimal."""
-    zustand = request.app[ZUSTAND]
     kennung, rezept = favorit_aus(request)
-    ziel = tandoor(request.app[SITZUNG])
-    async with zustand.uebernahme:
-        da = kptncook.lies_merkliste(zustand.uebernommen)
-        if kennung in da:
-            return web.json_response({"id": da[kennung], "hinweis": None})
-        nummer = await ziel.lege_an(kptncook.uebersetze(rezept), kptncook.link(rezept))
-        da[kennung] = nummer
-        zustand.uebernommen.write_text(json.dumps(da), encoding="utf-8")
+    nummer, hinweis = await uebernimm(
+        request.app,
+        kptncook.uebersetze(rezept),
+        kptncook.link(rezept),
+        kptncook.bildadresse(rezept),
+        kennung,
+    )
+    return web.json_response({"id": nummer, "hinweis": "ohne Bild" if hinweis else None})
+
+
+async def hole_original(kennung: str) -> tuple[dict[str, Any], list[str]]:
+    async with aclosing(lies_zubereitungen([kennung], *cookidoo_zugang())) as funde:
+        _, fund = await anext(funde)
+    if isinstance(fund, TM7Fehler):
+        raise fund
+    return fund
+
+
+async def lies_cookidoo(app: web.Application, eintrag: Eintrag) -> None:
+    """Ein einzelnes Original: erst ansehen, dann speichern."""
+    kennung = ORIGINAL_LINK.match(eintrag.link)[1]
+    rezept, schritte = await hole_original(kennung)
+    eintrag.rezept, eintrag.warnungen = await klassisch.schreibe_um(
+        ki(app[SITZUNG]), rezept, schritte
+    )
+    eintrag.text = "\n".join([rezept["name"], *lese_rezept(rezept).zutaten, *schritte])
+    eintrag.bildadresse = rezept["image"]
+    eintrag.cookidoo_id = kennung
+    eintrag.tm7_text = klassisch.tm7_text(rezept["link"], schritte)
+    eintrag.fehler = None
+
+
+async def ansicht(request: web.Request) -> web.Response:
+    """Das ganze Rezept zum Lesen, so wie es in Tandoor oder Cookidoo steht."""
+    app, nummer = request.app, kennung(request.match_info["id"])
     hinweis = None
+    if isinstance(nummer, int):
+        daten = await tandoor(app[SITZUNG]).daten(nummer)
+        schritte, quelle, link = None, "Tandoor", daten.get("source_url") or None
+    else:
+        gemerkt = lies_gemerkte(app)
+        daten, quelle = gemerkt.get(nummer), "Cookidoo"
+        schritte = (daten or {}).get("schritte")
+        if schritte is None:
+            try:
+                neu, schritte = await hole_original(nummer)
+                if daten:
+                    # Zwischendurch kann die Liste gewachsen sein.
+                    alle = lies_gemerkte(app) | {nummer: neu | {"schritte": schritte}}
+                    app[ZUSTAND].originale.write_text(json.dumps(alle), encoding="utf-8")
+                daten = neu
+            except TM7Fehler as e:
+                if daten is None:
+                    raise
+                schritte, hinweis = [], f"Die Schritte fehlen gerade. {e}"
+        link = daten["link"]
     try:
-        if adresse := kptncook.bildadresse(rezept):
-            bild = await lade_bild(adresse)
-            await ziel.setze_bild(nummer, await asyncio.to_thread(als_jpeg, bild))
-    except TM7Fehler:
-        _LOG.warning("Das Bild zu KptnCook-Rezept %s kam nicht mit.", kennung)
-        hinweis = "ohne Bild"
-    return web.json_response({"id": nummer, "hinweis": hinweis})
+        gelesen = lese_rezept(daten)
+        zutaten, texte = gelesen.zutaten, gelesen.schritte
+    except TM7Fehler as e:
+        zutaten, texte, hinweis = [], [], str(e)
+    in_tandoor = kptncook.lies_merkliste(app[ZUSTAND].uebernommen).get(str(nummer))
+    return web.json_response(
+        {
+            "name": daten["name"],
+            "quelle": quelle,
+            "beschreibung": daten.get("description") or "",
+            "portionen": portionen_von(daten),
+            "einheit": daten.get("servings_text") or "",
+            "arbeit": daten.get("working_time") or 0,
+            "warten": daten.get("waiting_time") or 0,
+            "zutaten": zutaten,
+            "schritte": texte if schritte is None else schritte,
+            "link": link,
+            "bild": bool(daten.get("image")),
+            "tandoor_id": in_tandoor,
+            "hinweis": hinweis,
+        }
+    )
+
+
+async def cookidoo_merkliste(request: web.Request) -> web.Response:
+    app = request.app
+    bekannt = lies_gemerkte(app)
+    nummern, neu = await lies_originale("merkliste", bekannt, MAX_ORIGINALE, *cookidoo_zugang())
+    if neu:
+        bekannt = lies_gemerkte(app) | neu
+        app[ZUSTAND].originale.write_text(json.dumps(bekannt), encoding="utf-8")
+    namen = {n: bekannt[n]["name"] for n in nummern if n in bekannt}
+    return web.json_response(
+        {"rezepte": await abgleich(app, namen), "fehlen": len(nummern) - len(namen)}
+    )
+
+
+async def cookidoo_holen(request: web.Request) -> web.Response:
+    """Holt Originale im Hintergrund nach Tandoor. Bei vielen Rezepten dauert das Minuten."""
+    app, zustand = request.app, request.app[ZUSTAND]
+    kennungen = (await json_daten(request)).get("ids")
+    if not isinstance(kennungen, list) or not all(
+        isinstance(k, str) and ORIGINAL.fullmatch(k) for k in kennungen
+    ):
+        raise TM7Fehler("Ungültige Anfrage.")
+    kennungen = list(dict.fromkeys(kennungen))[:MAX_ORIGINALE]
+    if not kennungen:
+        raise TM7Fehler("Bitte mindestens ein Rezept auswählen.")
+    if zustand.uebertragung and zustand.uebertragung.aufgabe:
+        raise TM7Fehler("Es werden gerade schon Rezepte geholt.")
+    frage, zugang = ki(app[SITZUNG]), cookidoo_zugang()
+    stand = Uebertragung(gesamt=len(kennungen))
+    gemerkt = lies_gemerkte(app)
+
+    async def hole(kennung: str, fund: Any) -> None:
+        name = (gemerkt.get(kennung) or {}).get("name", kennung)
+        try:
+            if isinstance(fund, TM7Fehler):
+                raise fund
+            rezept, schritte = fund
+            fertig, warnungen = await klassisch.schreibe_um(frage, rezept, schritte)
+            _, hinweis = await uebernimm(
+                app,
+                fertig,
+                rezept["link"],
+                rezept["image"],
+                kennung,
+                klassisch.tm7_text(rezept["link"], schritte),
+            )
+            stand.geholt += 1
+            if hinweis or warnungen:
+                stand.hinweise.append(f"{name}: {' '.join([*warnungen, hinweis or '']).strip()}")
+        except TM7Fehler as e:
+            stand.fehler.append(f"{name}: {e}")
+        stand.fertig += 1
+
+    async def arbeite() -> None:
+        try:
+            async with aclosing(lies_zubereitungen(kennungen, *zugang)) as funde:
+                async for kennung, fund in funde:
+                    await hole(kennung, fund)
+        except TM7Fehler as e:
+            stand.fehler.append(str(e))
+        except Exception:  # noqa: BLE001 - läuft im Hintergrund, sonst sieht es niemand
+            _LOG.exception("Holen aus Cookidoo fehlgeschlagen")
+            stand.fehler.append("Unerwarteter Fehler. Einzelheiten stehen im Protokoll.")
+        finally:
+            stand.aufgabe = None
+
+    zustand.uebertragung = stand
+    stand.aufgabe = asyncio.create_task(arbeite())
+    return web.json_response({"laeuft": True})
+
+
+async def cookidoo_stand(request: web.Request) -> web.Response:
+    s = request.app[ZUSTAND].uebertragung
+    if s is None:
+        return web.json_response({"laeuft": False, "gesamt": 0})
+    return web.json_response(
+        {
+            "laeuft": s.aufgabe is not None,
+            "gesamt": s.gesamt,
+            "fertig": s.fertig,
+            "geholt": s.geholt,
+            "fehler": s.fehler,
+            "hinweise": s.hinweise,
+        }
+    )
 
 
 async def anmeldung(request: web.Request) -> web.Response:
@@ -1231,6 +1446,8 @@ async def _dienste(app: web.Application):
         ]
         if app[ZUSTAND].plant:
             aufgaben.append(app[ZUSTAND].plant)
+        if (u := app[ZUSTAND].uebertragung) and u.aufgabe:
+            aufgaben.append(u.aufgabe)
         for aufgabe in aufgaben:
             aufgabe.cancel()
         await asyncio.gather(*aufgaben, return_exceptions=True)
@@ -1246,6 +1463,7 @@ def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
             web.get("/api/status", status),
             web.get("/api/suche", suche),
             web.get(r"/api/bild/{id:r?\d+}", vorschaubild),
+            web.get(r"/api/ansicht/{id:r?\d+}", ansicht),
             web.get("/api/rezepte", rezepte),
             web.get(r"/api/rezepte/{id:\d+}", rezept),
             web.post(r"/api/rezepte/{id:\d+}/umwandeln", umwandeln),
@@ -1271,6 +1489,9 @@ def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
             web.get("/api/plan/rezepte", plan_rezepte),
             web.get("/api/schlagwoerter", schlagwoerter),
             web.get("/api/cookidoo/listen", cookidoo_listen),
+            web.get("/api/cookidoo/merkliste", cookidoo_merkliste),
+            web.get("/api/cookidoo/holen", cookidoo_stand),
+            web.post("/api/cookidoo/holen", cookidoo_holen),
             web.get("/api/vorrat", vorrat),
             web.post("/api/vorrat", vorrat),
             web.post("/api/einkauf", einkauf),
