@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import uuid
@@ -14,10 +15,20 @@ from typing import Any
 
 import aiohttp
 from aiohttp import web
+from pydantic import ValidationError
 
 from . import config, teilen
-from .anzeige import einstellung_text, tandoor_text
-from .cookidoo import aktualisiere, als_jpeg, lege_an, teste_anmeldung, uebertrage_bild
+from .anzeige import einstellung_text, tandoor_text, zahl
+from .cookidoo import (
+    ORIGINAL,
+    aktualisiere,
+    als_jpeg,
+    lege_an,
+    lies_listen,
+    lies_originale,
+    teste_anmeldung,
+    uebertrage_bild,
+)
 from .dienste import cookidoo_zugang, ki, lade, speichere, tandoor
 from .eingang import Eintrag, lies_rezept, pruefe_uebernahme
 from .einkauf import namen, portionen_von, sammle
@@ -25,8 +36,10 @@ from .fehler import TM7Fehler
 from .hausliste import Hauslisten
 from .ki import wandle_um
 from .modell import PLATZHALTER, Rezeptdatei
+from .plan import MAX_REZEPTE, Vorgaben, Wochenplan, kochbar, waehle
 from .quelle import finde_link, lade_bild, lies_link
 from .regeln import pruefe
+from .tandoor import lese_rezept
 
 INGRESS = "172.30.32.2"
 PFLICHT = {
@@ -37,6 +50,7 @@ PFLICHT = {
     "COOKIDOO_EMAIL": "Cookidoo-E-Mail",
     "COOKIDOO_PASSWORT": "Cookidoo-Passwort",
 }
+MAX_ORIGINALE = 100
 GRUNDVORRAT = "Wasser, Salz, Pfeffer"
 _LOG = logging.getLogger("tm7")
 
@@ -49,6 +63,8 @@ class Zustand:
     fehler: dict[int, str] = field(default_factory=dict)
     liest: dict[str, asyncio.Task[None]] = field(default_factory=dict)
     speichert: set[str] = field(default_factory=set)
+    plant: asyncio.Task[None] | None = None
+    planfehler: str | None = None
     hochladen: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def pfad(self, rezept_id: int) -> Path:
@@ -57,6 +73,14 @@ class Zustand:
     @property
     def eingang(self) -> Path:
         return self.ordner.parent / "eingang"
+
+    @property
+    def plan(self) -> Path:
+        return self.ordner.parent / "wochenplan.json"
+
+    @property
+    def originale(self) -> Path:
+        return self.ordner.parent / "cookidoo-rezepte.json"
 
     @property
     def vorrat(self) -> Path:
@@ -176,7 +200,9 @@ async def rezept(request: web.Request) -> web.Response:
     return web.json_response(ergebnis)
 
 
-def starte_umwandlung(app: web.Application, rezept_id: int, wunsch: str = "") -> None:
+def starte_umwandlung(
+    app: web.Application, rezept_id: int, wunsch: str = "", portionen: float | None = None
+) -> None:
     zustand = app[ZUSTAND]
     if rezept_id in zustand.laufend:
         raise TM7Fehler("Dieses Rezept wird gerade umgewandelt.")
@@ -186,11 +212,21 @@ def starte_umwandlung(app: web.Application, rezept_id: int, wunsch: str = "") ->
     async def arbeite() -> None:
         try:
             alt = lade(pfad) if pfad.is_file() else None
-            original = await quelle.rezept(rezept_id)
-            # Ein alter Vorschlag passt nur, solange die Zutatennummern gleich sind.
-            passt = alt is not None and alt.original.zutaten == original.zutaten
+            daten = await quelle.daten(rezept_id)
+            original = lese_rezept(daten, portionen)
+            passt, auftrag = False, wunsch
+            if alt is not None:
+                # Ein alter Vorschlag passt nur, solange die Zutatennummern gleich sind.
+                damals = alt.original.portionen
+                passt = lese_rezept(daten, damals).zutaten == alt.original.zutaten
+                if damals != original.portionen:
+                    auftrag = (
+                        f"Das Rezept ist jetzt für {zahl(original.portionen)} statt "
+                        f"{zahl(damals)} Portionen. Passe Zeiten, Mengen im Text und Durchgänge "
+                        f"an. {wunsch}"
+                    )
             vorschlag = await wandle_um(
-                original, frage, bisher=alt.vorschlag if passt else None, wunsch=wunsch
+                original, frage, bisher=alt.vorschlag if passt else None, wunsch=auftrag
             )
             speichere(
                 Rezeptdatei(
@@ -214,8 +250,15 @@ def starte_umwandlung(app: web.Application, rezept_id: int, wunsch: str = "") ->
 
 
 async def umwandeln(request: web.Request) -> web.Response:
-    wunsch = str((await json_daten(request)).get("wunsch") or "").strip()[:1000]
-    starte_umwandlung(request.app, nummer(request), wunsch)
+    daten = await json_daten(request)
+    wunsch = str(daten.get("wunsch") or "").strip()[:1000]
+    try:
+        portionen = float(daten["portionen"]) if daten.get("portionen") else None
+    except (TypeError, ValueError) as e:
+        raise TM7Fehler("Ungültige Anfrage.") from e
+    if portionen is not None and not 0 < portionen <= 100:
+        raise TM7Fehler("Bitte 1 bis 100 Portionen angeben.")
+    starte_umwandlung(request.app, nummer(request), wunsch, portionen)
     return web.json_response({"laeuft": True})
 
 
@@ -290,10 +333,23 @@ async def vorrat(request: web.Request) -> web.Response:
     return web.json_response({"text": grundvorrat(request.app)})
 
 
+def kennung(wert: Any) -> int | str:
+    return wert if isinstance(wert, str) and ORIGINAL.fullmatch(wert) else int(wert)
+
+
+def lies_gemerkte(app: web.Application) -> dict[str, dict[str, Any]]:
+    """Schon geladene Original-Rezepte aus Cookidoo."""
+    pfad = app[ZUSTAND].originale
+    try:
+        return json.loads(pfad.read_text(encoding="utf-8")) if pfad.is_file() else {}
+    except ValueError:
+        return {}
+
+
 async def einkauf(request: web.Request) -> web.Response:
     try:
         wahl = [
-            (int(r["id"]), float(r["portionen"]) if r.get("portionen") else None)
+            (kennung(r["id"]), float(r["portionen"]) if r.get("portionen") else None)
             for r in (await json_daten(request))["rezepte"]
         ]
     except (KeyError, TypeError, ValueError) as e:
@@ -301,7 +357,14 @@ async def einkauf(request: web.Request) -> web.Response:
     if len(wahl) > 30 or any(p is not None and not 0 < p <= 100 for _, p in wahl):
         raise TM7Fehler("Bitte höchstens 30 Rezepte mit je 1 bis 100 Portionen wählen.")
     quelle = tandoor(request.app[SITZUNG])
-    daten = await asyncio.gather(*(quelle.daten(i) for i, _ in wahl))
+    originale = lies_gemerkte(request.app)
+    if any(isinstance(i, str) and i not in originale for i, _ in wahl):
+        raise TM7Fehler("Ein Cookidoo-Rezept ist hier nicht mehr bekannt. Bitte entfernen.")
+
+    async def hole(i: int | str) -> dict[str, Any]:
+        return originale[i] if isinstance(i, str) else await quelle.daten(i)
+
+    daten = await asyncio.gather(*(hole(i) for i, _ in wahl))
     gewaehlt = [(d, p or portionen_von(d)) for d, (_, p) in zip(daten, wahl, strict=True)]
     posten = sammle(gewaehlt, namen(grundvorrat(request.app)))
     return web.json_response(
@@ -361,6 +424,146 @@ async def loeschen(request: web.Request) -> web.Response:
     pfad.unlink(missing_ok=True)
     pfad.with_suffix(".md").unlink(missing_ok=True)
     return web.json_response({"ok": True})
+
+
+def lies_plan(app: web.Application) -> Wochenplan | None:
+    pfad = app[ZUSTAND].plan
+    if not pfad.is_file():
+        return None
+    try:
+        return Wochenplan.model_validate_json(pfad.read_text(encoding="utf-8"))
+    except ValidationError:
+        _LOG.warning("Der gespeicherte Wochenplan ist nicht lesbar.")
+        return None
+
+
+async def plan(request: web.Request) -> web.Response:
+    zustand, aktuell = request.app[ZUSTAND], lies_plan(request.app)
+    daten = aktuell.model_dump(mode="json") if aktuell else None
+    for gericht in daten["gerichte"] if daten else []:
+        pfad = None if gericht["link"] else zustand.pfad(gericht["id"])
+        datei = lade(pfad) if pfad and pfad.is_file() else None
+        gericht["tm7"] = datei.original.portionen if datei else None
+        gericht["cookidoo"] = bool(datei and datei.cookidoo_id)
+    return web.json_response(
+        {"laeuft": zustand.plant is not None, "fehler": zustand.planfehler, "plan": daten}
+    )
+
+
+async def schlagwoerter(request: web.Request) -> web.Response:
+    return web.json_response(await tandoor(request.app[SITZUNG]).schlagwoerter())
+
+
+async def cookidoo_listen(_request: web.Request) -> web.Response:
+    listen = await lies_listen(*cookidoo_zugang())
+    return web.json_response([{"id": i, "name": n, "anzahl": len(k)} for i, n, k in listen])
+
+
+async def auswahl_fuer(
+    app: web.Application, vorgaben: Vorgaben, ohne: set[int | str]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Rezepte aus Tandoor und Cookidoo, die in den Plan dürfen, und Hinweise dazu."""
+    hinweise = []
+    daten, gesamt = await tandoor(app[SITZUNG]).alle_daten(
+        vorgaben.schlagwort, MAX_REZEPTE + len(ohne)
+    )
+    if gesamt > len(daten):
+        hinweise.append(f"Aus Tandoor kamen {len(daten)} von {gesamt} Rezepten in die Auswahl.")
+    if vorgaben.cookidoo:
+        bekannt = lies_gemerkte(app)
+        try:
+            nummern, neu = await lies_originale(
+                vorgaben.cookidoo, bekannt, MAX_ORIGINALE, *cookidoo_zugang()
+            )
+            bekannt |= neu
+            if neu:
+                app[ZUSTAND].originale.write_text(json.dumps(bekannt), encoding="utf-8")
+            da = [bekannt[n] for n in nummern if n in bekannt]
+            _LOG.info("Cookidoo-Liste: %s Rezepte, %s davon gelesen.", len(nummern), len(da))
+            daten = [*daten, *da]
+            if len(da) < len(nummern):
+                hinweise.append(
+                    f"Aus Cookidoo kamen {len(da)} von {len(nummern)} Rezepten in die Auswahl. "
+                    "Beim nächsten Plan holt die App weitere."
+                )
+        except TM7Fehler as e:
+            _LOG.warning("Cookidoo-Liste: %s", e)
+            hinweise.append(f"Die Cookidoo-Liste fehlt in der Auswahl. {e}")
+    return [r for r in kochbar(daten) if r["id"] not in ohne], hinweise
+
+
+def starte_plan(app: web.Application, arbeit: Callable[[], Awaitable[Wochenplan]]) -> None:
+    zustand = app[ZUSTAND]
+    if zustand.plant is not None:
+        raise TM7Fehler("Der Wochenplan wird gerade erstellt.")
+
+    async def arbeite() -> None:
+        try:
+            neu = await arbeit()
+            zustand.plan.write_text(neu.model_dump_json(indent=2), encoding="utf-8")
+        except TM7Fehler as e:
+            zustand.planfehler = str(e)
+        except Exception:  # noqa: BLE001 - läuft im Hintergrund, sonst sieht es niemand
+            _LOG.exception("Wochenplan fehlgeschlagen")
+            zustand.planfehler = "Unerwarteter Fehler. Einzelheiten stehen im Protokoll."
+        finally:
+            zustand.plant = None
+
+    zustand.planfehler = None
+    zustand.plant = asyncio.create_task(arbeite())
+
+
+async def plan_neu(request: web.Request) -> web.Response:
+    try:
+        vorgaben = Vorgaben.model_validate(await json_daten(request))
+    except ValidationError as e:
+        raise TM7Fehler("Bitte die Angaben zum Wochenplan prüfen.") from e
+    frage = ki(request.app[SITZUNG])
+    alt = lies_plan(request.app)
+
+    async def arbeit() -> Wochenplan:
+        auswahl, hinweise = await auswahl_fuer(request.app, vorgaben, set())
+        if not auswahl:
+            raise TM7Fehler(" ".join(["Es gibt dafür keine passenden Rezepte.", *hinweise]))
+        gerichte, hinweis = await waehle(
+            frage,
+            auswahl,
+            vorgaben,
+            vorgaben.anzahl,
+            zuletzt=[g.name for g in alt.gerichte] if alt else [],
+        )
+        if not gerichte:
+            raise TM7Fehler(f"Kein Rezept passt als Hauptgericht. {hinweis}".strip())
+        if len(gerichte) < vorgaben.anzahl:
+            hinweis = f"Nur {len(gerichte)} von {vorgaben.anzahl} Gerichten gefunden. {hinweis}"
+        hinweis = " ".join([hinweis, *hinweise]).strip()
+        return Wochenplan(vorgaben=vorgaben, gerichte=gerichte, hinweis=hinweis)
+
+    starte_plan(request.app, arbeit)
+    return web.json_response({"laeuft": True})
+
+
+async def plan_tauschen(request: web.Request) -> web.Response:
+    rezept_id = (await json_daten(request)).get("id")
+    alt = lies_plan(request.app)
+    if alt is None or all(g.id != rezept_id for g in alt.gerichte):
+        raise TM7Fehler("Dieses Gericht steht nicht mehr im Plan.")
+    frage = ki(request.app[SITZUNG])
+
+    async def arbeit() -> Wochenplan:
+        weg = {g.id for g in alt.gerichte} | set(alt.abgelehnt)
+        auswahl, _ = await auswahl_fuer(request.app, alt.vorgaben, weg)
+        bleibt = [g.name for g in alt.gerichte if g.id != rezept_id]
+        gerichte: list = []
+        if auswahl:
+            gerichte, _ = await waehle(frage, auswahl, alt.vorgaben, 1, im_plan=bleibt)
+        if not gerichte:
+            raise TM7Fehler("Es gibt kein weiteres passendes Hauptgericht.")
+        neu = [gerichte[0] if g.id == rezept_id else g for g in alt.gerichte]
+        return alt.model_copy(update={"gerichte": neu, "abgelehnt": [*alt.abgelehnt, rezept_id]})
+
+    starte_plan(request.app, arbeit)
+    return web.json_response({"laeuft": True})
 
 
 def sichere(app: web.Application, eintrag: Eintrag) -> None:
@@ -566,6 +769,8 @@ async def _dienste(app: web.Application):
         ohr = asyncio.create_task(teilen.horche(session, annehmen))
         yield
         aufgaben = [ohr, *app[ZUSTAND].laufend.values(), *app[ZUSTAND].liest.values()]
+        if app[ZUSTAND].plant:
+            aufgaben.append(app[ZUSTAND].plant)
         for aufgabe in aufgaben:
             aufgabe.cancel()
         await asyncio.gather(*aufgaben, return_exceptions=True)
@@ -592,6 +797,11 @@ def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
             web.post(r"/api/eingang/{id:[0-9a-f]{12}}/korrigieren", eingang_korrigieren),
             web.post(r"/api/eingang/{id:[0-9a-f]{12}}/speichern", eingang_speichern),
             web.post(r"/api/eingang/{id:[0-9a-f]{12}}/loeschen", eingang_loeschen),
+            web.get("/api/plan", plan),
+            web.post("/api/plan", plan_neu),
+            web.post("/api/plan/tauschen", plan_tauschen),
+            web.get("/api/schlagwoerter", schlagwoerter),
+            web.get("/api/cookidoo/listen", cookidoo_listen),
             web.get("/api/vorrat", vorrat),
             web.post("/api/vorrat", vorrat),
             web.post("/api/einkauf", einkauf),

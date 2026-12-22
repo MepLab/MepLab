@@ -57,6 +57,11 @@ select{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--linie)
 .auswahl li>span{flex:1 1 180px}
 .auswahl label{display:flex;align-items:center;gap:8px;margin:0;font-size:.875rem}
 .auswahl input{width:76px}
+.reihe{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.feld{margin-bottom:12px}
+.gericht{background:var(--karte);border:1px solid var(--linie);border-radius:10px;padding:16px;margin-bottom:12px;overflow-wrap:anywhere}
+.gericht h3{font-size:1.1rem;line-height:1.3;margin:2px 0 4px}
+.gericht p{margin:0 0 8px}
 label{display:block;margin-bottom:6px}
 </style>
 </head>
@@ -76,6 +81,8 @@ label{display:block;margin-bottom:6px}
   </form>
   <div id="neufehler" class="meldung rot" role="alert" hidden></div>
   <div id="eingang"></div>
+  <h2>Wochenplan</h2>
+  <div class="knoepfe"><button id="zumplan">Wochenplan öffnen</button></div>
   <h2>Aus Tandoor</h2>
   <form id="suche" role="search">
     <input id="suchtext" type="search" aria-label="Rezept in Tandoor suchen" placeholder="Rezept in Tandoor suchen">
@@ -104,6 +111,32 @@ label{display:block;margin-bottom:6px}
   <div id="neuesstand" class="meldung gut" role="status" hidden></div>
   <div id="neuesfehler" class="meldung rot" role="alert" hidden></div>
   <div id="neuesinhalt"></div>
+</section>
+<section id="wochenplan" hidden>
+  <button id="planzurueck" class="link">Zurück zur Übersicht</button>
+  <h1 id="planname" tabindex="-1">Wochenplan</h1>
+  <p class="leise">Einmal kochen, mehrere Tage essen. Die Gerichte kommen aus Tandoor und eurer Cookidoo-Merkliste.</p>
+  <div id="planstand" class="meldung gut" role="status" hidden></div>
+  <div id="planfehler" class="meldung rot" role="alert" hidden></div>
+  <div id="planinhalt"></div>
+  <details id="planneu"><summary>Neuen Plan erstellen</summary>
+    <form id="planform" class="hoch">
+      <div class="feld"><label for="p-vorhanden">Was ist im Kühlschrank oder gerade reichlich da?</label>
+        <textarea id="p-vorhanden" rows="2" maxlength="2000" placeholder="Zum Beispiel: Möhren, halber Weißkohl, Hackfleisch"></textarea></div>
+      <div class="feld"><label for="p-wuensche">Wünsche und was nicht geht</label>
+        <textarea id="p-wuensche" rows="2" maxlength="1000" placeholder="Zum Beispiel: einmal vegetarisch, keine Nüsse"></textarea></div>
+      <div class="reihe">
+        <div class="feld"><label for="p-erwachsene">Erwachsene</label><input id="p-erwachsene" type="number" min="1" max="20" value="2" required></div>
+        <div class="feld"><label for="p-kleinkinder">Kleinkinder (½ Portion)</label><input id="p-kleinkinder" type="number" min="0" max="10" value="0" required></div>
+        <div class="feld"><label for="p-anzahl">Gerichte</label><input id="p-anzahl" type="number" min="1" max="7" value="3" required></div>
+        <div class="feld"><label for="p-tage">Tage je Gericht</label><input id="p-tage" type="number" min="1" max="4" value="2" required></div>
+        <div class="feld"><label for="p-beginn">Erster Tag</label><input id="p-beginn" type="date" required></div>
+      </div>
+      <div class="feld"><label for="p-schlagwort">Rezepte aus Tandoor</label><select id="p-schlagwort"><option value="">Alle Rezepte</option></select></div>
+      <div class="feld"><label for="p-cookidoo">Rezepte aus Cookidoo</label><select id="p-cookidoo"><option value="merkliste">Merkliste</option><option value="">Keine</option></select></div>
+      <button id="planerstellen" class="haupt">Wochenplan erstellen</button>
+    </form>
+  </details>
 </section>
 <section id="einkauf" hidden>
   <button id="einkaufzurueck" class="link">Zurück zur Übersicht</button>
@@ -141,6 +174,7 @@ label{display:block;margin-bottom:6px}
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
+const kommazahl = n => String(+n.toFixed(2)).replace(".", ",");
 let offen = null, uhr = null, wartete = false;
 
 function el(art, text, klasse) {
@@ -330,7 +364,7 @@ async function ladeDetail(id) {
   if (offen !== id) return;
   const r = d.rezept;
   $("name").textContent = r?.name || namen.get(id) || "Rezept " + id;
-  $("eckdaten").textContent = r ? `${r.portionen} Portionen, ${r.arbeitszeit} Min. Arbeit, ${r.gesamtzeit} Min. gesamt` : "";
+  $("eckdaten").textContent = r ? `${kommazahl(r.portionen)} Portionen, ${r.arbeitszeit} Min. Arbeit, ${r.gesamtzeit} Min. gesamt` : "";
   zeige("fehler", d.meldung);
   if (d.laeuft) {
     wartete = true;
@@ -345,10 +379,10 @@ async function ladeDetail(id) {
     knopf("Für den TM7 umwandeln", "haupt", b => umwandeln(id, "", b)),
   ]));
 }
-async function umwandeln(id, wunsch, b) {
+async function umwandeln(id, wunsch, b, portionen) {
   b.disabled = true;
   zeige("stand", ""); zeige("fehler", "");
-  try { await api(`rezepte/${id}/umwandeln`, {wunsch}); ladeDetail(id); }
+  try { await api(`rezepte/${id}/umwandeln`, {wunsch, portionen}); ladeDetail(id); }
   catch (e) { zeige("fehler", e.message); b.disabled = false; }
 }
 function rezeptAnsicht(id, r) {
@@ -380,8 +414,11 @@ function rezeptAnsicht(id, r) {
   feld.id = "wunsch"; feld.rows = 3; feld.maxLength = 1000; schild.htmlFor = "wunsch";
   feld.placeholder = "Zum Beispiel: Zwiebeln 5 Minuten anbraten";
   const k = el("div", undefined, "knoepfe");
-  k.append(knopf("Neu umwandeln", "", b => umwandeln(id, feld.value, b)));
-  teile.push(schild, feld, k);
+  k.append(knopf("Neu umwandeln", "", b => umwandeln(id, feld.value, b, Number(menge.value) || r.portionen)));
+  const menge = el("input"), schild2 = el("label", "Portionen");
+  menge.id = "portionen"; menge.type = "number"; menge.min = 0.5; menge.max = 100; menge.step = 0.5; menge.value = r.portionen;
+  schild2.htmlFor = "portionen"; schild2.style.marginTop = "12px";
+  teile.push(schild, feld, schild2, menge, k);
 
   const original = el("details");
   original.append(el("summary", "Original aus Tandoor"), ...r.original.map(s => el("pre", s)));
@@ -425,10 +462,105 @@ function sendebereich(id, vorhanden) {
   if (vorhanden) k.append(knopf("Als weiteres Rezept anlegen", "", b => senden(true, b)));
   return d;
 }
+// Wochenplan
+let planOffen = false, planGefuellt = false;
+function tagText(beginn, plus) {
+  const [j, m, t] = beginn.split("-").map(Number);
+  return new Date(j, m - 1, t + plus).toLocaleDateString("de-DE", {weekday: "short", day: "numeric", month: "numeric"});
+}
+function alsDatum(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+async function fuellePlanform(v) {
+  planGefuellt = true;
+  const morgen = new Date(); morgen.setDate(morgen.getDate() + 1);
+  $("p-beginn").value = alsDatum(morgen);
+  if (v) for (const f of ["wuensche", "erwachsene", "kleinkinder", "anzahl", "tage", "cookidoo"]) $("p-" + f).value = v[f];
+  try {
+    const worte = await api("schlagwoerter");
+    $("p-schlagwort").append(...worte.map(w => { const o = el("option", "Schlagwort: " + w.name); o.value = w.id; return o; }));
+    const familie = worte.find(w => /famil/i.test(w.name));
+    if (v ? v.schlagwort : familie) $("p-schlagwort").value = v ? v.schlagwort : familie.id;
+    if (!$("p-schlagwort").value) $("p-schlagwort").value = "";
+  } catch { /* Ohne Schlagwörter wird aus allen Rezepten gewählt. */ }
+  try {
+    const listen = await api("cookidoo/listen"), jetzt = $("p-cookidoo").value;
+    $("p-cookidoo").append(...listen.map(x => { const o = el("option", `Liste: ${x.name} (${x.anzahl})`); o.value = x.id; return o; }));
+    $("p-cookidoo").value = v && listen.some(x => x.id === v.cookidoo) ? v.cookidoo : jetzt || (v && v.cookidoo === "" ? "" : "merkliste");
+  } catch { if (!$("p-cookidoo").selectedOptions.length) $("p-cookidoo").value = "merkliste"; }
+}
+async function ladePlan() {
+  clearTimeout(uhr);
+  let d;
+  try { d = await api("plan"); }
+  catch (e) { if (planOffen) zeige("planfehler", e.message); return; }
+  if (!planOffen) return;
+  if (!planGefuellt) { fuellePlanform(d.plan?.vorgaben); $("planneu").open = !d.plan; }
+  zeige("planfehler", d.fehler);
+  zeige("planstand", d.laeuft && "Die KI sucht passende Gerichte aus. Das dauert meist unter einer Minute, du kannst die Seite verlassen.");
+  $("planerstellen").disabled = d.laeuft;
+  $("planinhalt").replaceChildren(...(d.plan ? planAnsicht(d.plan, d.laeuft) : []));
+  if (d.laeuft) uhr = setTimeout(ladePlan, 2000);
+}
+function planAnsicht(p, laeuft) {
+  const teile = [], v = p.vorgaben;
+  if (p.hinweis) teile.push(kasten("Hinweis", [p.hinweis], "gelb"));
+  p.gerichte.forEach((g, i) => {
+    const d = el("div", undefined, "gericht"), k = el("div", undefined, "knoepfe");
+    const tage = Array.from({length: v.tage}, (_, t) => tagText(v.beginn, i * v.tage + t));
+    d.append(el("span", tage.join(" und "), "leise"), el("h3", g.name),
+      el("p", [`${kommazahl(g.portionen)} ${g.portionen === 1 ? "Portion" : "Portionen"} kochen`, g.minuten && `laut Rezept ${g.minuten} Min.`].filter(Boolean).join(", ")));
+    if (g.grund) d.append(el("p", g.grund));
+    if (g.zweiter_tag) d.append(el("p", "Am nächsten Tag: " + g.zweiter_tag, "leise"));
+    if (g.kleinkind) d.append(el("p", "Fürs Kleinkind: " + g.kleinkind));
+    if (g.hinweise.length) d.append(kasten("Zur Menge", g.hinweise, "gelb"));
+    const fertig = g.tm7 === g.portionen;
+    if (g.link) {
+      const a = el("a", "In Cookidoo öffnen");
+      a.href = g.link; a.target = "_blank"; a.rel = "noopener noreferrer"; a.style.cssText = "color:var(--akzent);padding:10px 8px 10px 0";
+      k.append(a);
+    } else k.append(knopf(fertig ? (g.cookidoo ? "TM7-Fassung öffnen" : "TM7-Fassung prüfen") : `TM7-Fassung für ${kommazahl(g.portionen)} ${g.portionen === 1 ? "Portion" : "Portionen"} erstellen`, "", async b => {
+      namen.set(g.id, g.name);
+      if (!fertig) {
+        b.disabled = true; zeige("planfehler", "");
+        try { await api(`rezepte/${g.id}/umwandeln`, {portionen: g.portionen}); }
+        catch (e) { zeige("planfehler", e.message); $("planfehler").scrollIntoView({block: "center"}); b.disabled = false; return; }
+      }
+      location.hash = g.id;
+    }));
+    k.append(knopf("Anderes Gericht", "", async b => {
+      b.disabled = true; zeige("planfehler", "");
+      try { await api("plan/tauschen", {id: g.id}); await ladePlan(); scrollTo(0, 0); }
+      catch (e) { zeige("planfehler", e.message); $("planfehler").scrollIntoView({block: "center"}); b.disabled = false; }
+    }));
+    if (laeuft) k.querySelectorAll("button").forEach(b => { b.disabled = true; });
+    d.append(k); teile.push(d);
+  });
+  const kauf = el("div", undefined, "knoepfe");
+  const b = knopf("Einkaufsliste dazu erstellen", "haupt", () => {
+    wahl = p.gerichte.map(g => ({id: g.id, name: g.name, portionen: g.portionen}));
+    haken = {}; genannt = p.gerichte.flatMap(g => g.nutzt);
+    merke(); location.hash = "einkauf";
+  });
+  b.disabled = laeuft; kauf.append(b); teile.push(kauf);
+  return teile;
+}
+$("planform").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  $("planerstellen").disabled = true; zeige("planfehler", "");
+  const zahlen = Object.fromEntries(["erwachsene", "kleinkinder", "anzahl", "tage"].map(f => [f, Number($("p-" + f).value)]));
+  try {
+    await api("plan", {...zahlen, beginn: $("p-beginn").value, vorhanden: $("p-vorhanden").value.trim(), wuensche: $("p-wuensche").value.trim(),
+      schlagwort: Number($("p-schlagwort").value) || null, cookidoo: $("p-cookidoo").value});
+    $("planneu").open = false;
+    await ladePlan(); scrollTo(0, 0);
+  } catch (e) { zeige("planfehler", e.message); $("planfehler").scrollIntoView({block: "center"}); $("planerstellen").disabled = false; }
+});
+$("zumplan").addEventListener("click", () => { location.hash = "wochenplan"; });
+$("planzurueck").addEventListener("click", () => { location.hash = ""; });
+
 // Einkauf: Auswahl und Haken bleiben auf diesem Gerät, auch wenn die Seite neu lädt.
-let wahl = [], haken = {}, postenliste = [], runde = 0;
-try { ({wahl, haken} = {wahl, haken, ...JSON.parse(localStorage.getItem("tm7-einkauf") || "{}")}); } catch { /* leer beginnen */ }
-function merke() { try { localStorage.setItem("tm7-einkauf", JSON.stringify({wahl, haken})); } catch { /* nur ohne Gedächtnis */ } }
+let wahl = [], haken = {}, genannt = [], postenliste = [], runde = 0;
+try { ({wahl, haken, genannt} = {wahl, haken, genannt, ...JSON.parse(localStorage.getItem("tm7-einkauf") || "{}")}); } catch { /* leer beginnen */ }
+function merke() { try { localStorage.setItem("tm7-einkauf", JSON.stringify({wahl, haken, genannt})); } catch { /* nur ohne Gedächtnis */ } }
 function nimmRezept(id, name) {
   if (!wahl.some(r => r.id === id)) wahl.push({id, name, portionen: null});
   merke();
@@ -440,16 +572,16 @@ function zeigeAuswahl() {
   const ul = el("ul", undefined, "liste auswahl");
   for (const r of wahl) {
     const li = el("li"), l = el("label", "Portionen"), n = el("input");
-    n.type = "number"; n.min = 1; n.max = 100; n.value = r.portionen ?? "";
+    n.type = "number"; n.min = 0.5; n.max = 100; n.step = 0.5; n.value = r.portionen ?? "";
     n.addEventListener("change", () => {
-      r.portionen = Math.min(100, Math.max(1, Number(n.value) || 1)); merke(); ladePosten();
+      r.portionen = Math.min(100, Math.max(0.5, Number(n.value) || 1)); merke(); ladePosten();
     });
     l.append(n);
     const weg = el("button", "Entfernen", "link");
     weg.type = "button"; weg.style.width = "auto"; weg.setAttribute("aria-label", r.name + " entfernen");
     weg.addEventListener("click", () => {
       wahl = wahl.filter(x => x !== r);
-      if (!wahl.length) haken = {};
+      if (!wahl.length) { haken = {}; genannt = []; }
       merke(); zeigeAuswahl(); ladePosten();
     });
     li.append(el("span", r.name), l, weg); ul.append(li);
@@ -478,7 +610,7 @@ function zeigePosten() {
       haken[p.name] = c.checked; l.className = c.checked ? "da" : ""; merke(); zaehle();
     });
     t.append(el("strong", p.name), p.menge ? " " + p.menge : "",
-      el("span", [p.notiz, wahl.length > 1 ? p.rezepte.join(", ") : ""].filter(Boolean).join(" · "), "leise"));
+      el("span", [genannt.includes(p.name) && "Laut Wochenplan da, reicht es?", p.notiz, wahl.length > 1 ? p.rezepte.join(", ") : ""].filter(Boolean).join(" · "), "leise"));
     l.append(c, t); li.append(l); return li;
   }));
   zaehle();
@@ -546,7 +678,7 @@ $("einkaufsenden").addEventListener("click", async () => {
       zeige("einkauffehler", `${n} von ${offenePosten.length} eingetragen und hier abgehakt. ${d.fehler}`);
     } else {
       zeige("einkaufstand", `${n} ${n === 1 ? "Zutat steht" : "Zutaten stehen"} jetzt auf „${$("ziel").selectedOptions[0].textContent}“.`);
-      wahl = []; haken = {}; postenliste = [];
+      wahl = []; haken = {}; genannt = []; postenliste = [];
       merke(); zeigeAuswahl(); ladePosten();
     }
     scrollTo(0, 0);
@@ -556,6 +688,15 @@ $("einkaufsenden").addEventListener("click", async () => {
 function wechsel() {
   clearTimeout(uhr);
   const kaufen = location.hash === "#einkauf";
+  planOffen = location.hash === "#wochenplan";
+  $("wochenplan").hidden = !planOffen;
+  if (planOffen) {
+    offen = neuOffen = null;
+    $("start").hidden = $("detail").hidden = $("einkauf").hidden = $("neues").hidden = true;
+    scrollTo(0, 0);
+    $("planname").focus({preventScroll: true});
+    return ladePlan();
+  }
   neuOffen = location.hash.startsWith("#neu-") ? location.hash.slice(5) : null;
   $("neues").hidden = neuOffen === null;
   if (neuOffen !== null) {

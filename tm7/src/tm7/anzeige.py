@@ -60,7 +60,7 @@ def schritt_text(schritt: Schritt) -> str:
 
 def tandoor_text(datei: Rezeptdatei) -> str:
     """Die TM7-Fassung als Text für einen eigenen Schritt in Tandoor."""
-    zeilen = [f"Für den Thermomix TM7, {datei.original.portionen} Portionen:", ""]
+    zeilen = [f"Für den Thermomix TM7, {zahl(datei.original.portionen)} Portionen:", ""]
     for i, s in enumerate(datei.vorschlag.schritte, 1):
         text = s.text
         if s.einstellung:
@@ -75,7 +75,7 @@ def vorschau(datei: Rezeptdatei, fehler: list[str], warnungen: list[str]) -> str
     zeilen = [
         f"# {o.name}",
         "",
-        f"{o.portionen} Portionen, {v.arbeitszeit_min} Min. Arbeit, {v.gesamtzeit_min} Min. gesamt",
+        f"{zahl(o.portionen)} Portionen, {v.arbeitszeit_min} Min. Arbeit, {v.gesamtzeit_min} Min. gesamt",
         "",
     ]
     if fehler:

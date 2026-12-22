@@ -34,6 +34,8 @@ Regeln für Schritte:
   Mengen im Text nur, wenn eine Zutat auf mehrere Schritte verteilt wird.
 - Was im Ofen, in der Pfanne oder im Kühlschrank passiert, bleibt ein Schritt ohne Einstellung.
 - Gib Zubehör (Rühraufsatz, Gareinsatz, Varoma, Spatel) an, wenn es gebraucht oder entfernt wird.
+- Der Mixtopf fasst 2,2 Liter. Passt die Menge nicht auf einmal hinein, verteile das Kochen auf
+  mehrere Durchgänge und schreib das ausdrücklich in die Schritte.
 - Garzeiten von Fleisch und Fisch nie kürzer als im Original wählen.
 - Heiße Flüssigkeit nur mit langsam steigender Stufe pürieren und davor warnen.
 

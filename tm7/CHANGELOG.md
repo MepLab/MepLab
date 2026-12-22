@@ -1,3 +1,11 @@
+# 0.5.0
+
+- Wochenplan: Die KI wählt Hauptgerichte aus Tandoor und aus der Cookidoo-Merkliste oder einer eigenen
+  Cookidoo-Liste. Sie berücksichtigt, was da ist, eure Wünsche und mitessende Kleinkinder.
+- Die App rechnet die Mengen für mehrere Tage und warnt, wenn der Mixtopf zu klein ist.
+- Einzelne Gerichte tauschen und die Zutaten direkt in die Einkaufsliste übernehmen.
+- Rezepte lassen sich für eine andere Zahl von Portionen umwandeln.
+
 # 0.4.0
 
 - Neue Rezepte per Link, eingefügtem Text oder Screenshot. Die App schätzt ein, ob sich der TM7 dafür

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from contextlib import suppress
 from io import BytesIO
@@ -61,6 +62,8 @@ BILD_ZIEL = "https://api-eu.cloudinary.com/v1_1/vorwerk-users-gc/image/upload"
 BILD_SCHLUESSEL = "993585863591145"
 BILD_VORGABE = "prod-customer-recipe-signed"
 BILD_KANTE = 1600
+MERKLISTE_FORMAT = "application/vnd.vorwerk.organize.bookmark.mobile+json"
+ORIGINAL = re.compile(r"r\d+")
 
 MODI = {
     "kneten": ThermomixMode.DOUGH,
@@ -133,7 +136,7 @@ def cookidoo_rezept(datei: Rezeptdatei) -> CookidooCreateCustomRecipe:
         name=o.name,
         ingredients=o.zutaten,
         instructions=[anweisung(s, o) for s in v.schritte],
-        serving_size=o.portionen,
+        serving_size=max(1, round(o.portionen)),
         total_time=v.gesamtzeit_min * 60,
         active_time=v.arbeitszeit_min * 60,
         tools=[ThermomixMachineType.TM7],
@@ -188,6 +191,43 @@ class CookidooZugang(Cookidoo):
             await asyncio.sleep(min(int(warten), 60) if warten.isdigit() else PAUSE_BEI_ANDRANG)
         return status, text
 
+    async def merkliste(self) -> list[str]:
+        """Kennungen gemerkter Original-Rezepte. Die Bibliothek kennt die Merkliste nicht."""
+        url = self.api_endpoint / f"organize/{self.localization.language}/api/bookmark"
+        kennungen: list[str] = []
+        for seite in range(50):
+            daten: Any = await self._request_json(
+                "get",
+                url,
+                "loading bookmarks",
+                params={"page": str(seite)},
+                headers={"ACCEPT": MERKLISTE_FORMAT},
+            )
+            kennungen += [str((b.get("recipe") or {}).get("id")) for b in daten["bookmarks"]]
+            if seite + 1 >= (daten.get("page") or {}).get("totalPages", 1):
+                break
+        return kennungen
+
+    async def eigene_listen(self) -> list[tuple[str, str, list[str]]]:
+        """Kennung, Name und Rezepte der selbst angelegten Listen."""
+        _, seiten = await self.count_custom_collections()
+        return [
+            (liste.id, liste.name, [r.id for k in liste.chapters for r in k.recipes])
+            for seite in range(seiten)
+            for liste in await self.get_custom_collections(seite)
+        ]
+
+    async def original(self, kennung: str) -> dict[str, Any]:
+        """Ein Original-Rezept in der Form, die Tandoor liefert."""
+        await self._ensure_endpoints()
+        url = self.api_endpoint / self._path("recipe:details").format(
+            **self.localization.__dict__, id=kennung
+        )
+        daten: Any = await self._request_json("get", url, "loading recipe details")
+        return wie_tandoor(
+            daten, str(self.api_endpoint / f"recipes/recipe/{self.localization.language}/{kennung}")
+        )
+
     async def setze_bild(self, recipe_id: str, jpeg: bytes) -> None:
         zeit = int(time.time())
         url = self.api_endpoint / f"created-recipes/{self.localization.language}/image/signature"
@@ -218,6 +258,44 @@ class CookidooZugang(Cookidoo):
         await self._sende(recipe_id, {"image": pfad, "isImageOwnedByUser": False}, (0,))
 
 
+def wie_tandoor(daten: dict[str, Any], link: str) -> dict[str, Any]:
+    def menge(angabe: dict[str, Any] | None) -> tuple[float, str]:
+        angabe = angabe or {}
+        if angabe.get("value"):
+            return float(angabe["value"]), ""
+        von, bis = angabe.get("from"), angabe.get("to")
+        # Bei „2 bis 3“ zählt für den Einkauf die größere Menge.
+        return float(bis or von or 0), f"{von:g} bis {bis:g}" if von and bis else ""
+
+    zutaten = []
+    for gruppe in daten["recipeIngredientGroups"]:
+        for z in gruppe["recipeIngredients"]:
+            wert, spanne = menge(z.get("quantity"))
+            zutaten.append(
+                {
+                    "food": {"name": z["ingredientNotation"]},
+                    "unit": {"name": z["unitNotation"]} if z.get("unitNotation") else None,
+                    "amount": wert,
+                    "no_amount": not wert,
+                    "note": ", ".join(t for t in (spanne, z.get("preparation")) if t),
+                }
+            )
+    zeiten = {t["type"]: (t.get("quantity") or {}).get("value") or 0 for t in daten["times"]}
+    arbeit, gesamt = zeiten.get("activeTime", 0) // 60, zeiten.get("totalTime", 0) // 60
+    ausbeute = daten.get("servingSize") or {}
+    return {
+        "id": daten["id"],
+        "name": daten["title"],
+        "link": link,
+        "servings": menge(ausbeute.get("quantity"))[0] or 1,
+        "servings_text": ausbeute.get("unitNotation") or "",
+        "working_time": int(arbeit),
+        "waiting_time": int(max(0, gesamt - arbeit)),
+        "keywords": [{"name": k["title"]} for k in daten.get("categories") or []],
+        "steps": [{"instruction": "Geführtes Rezept in Cookidoo", "ingredients": zutaten}],
+    }
+
+
 async def _angemeldet(
     session: aiohttp.ClientSession, email: str, passwort: str, land: str, sprache: str
 ) -> CookidooZugang:
@@ -245,6 +323,60 @@ async def teste_anmeldung(email: str, passwort: str, land: str, sprache: str) ->
             await _angemeldet(session, email, passwort, land, sprache)
         except (CookidooException, aiohttp.ClientError, TimeoutError) as e:
             raise _fehler(e) from e
+
+
+async def lies_listen(
+    email: str, passwort: str, land: str, sprache: str
+) -> list[tuple[str, str, list[str]]]:
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as session:
+        try:
+            cookidoo = await _angemeldet(session, email, passwort, land, sprache)
+            return await cookidoo.eigene_listen()
+        except (CookidooException, aiohttp.ClientError, TimeoutError) as e:
+            raise _fehler(e) from e
+
+
+async def lies_originale(
+    liste: str,
+    bekannt: dict[str, dict[str, Any]],
+    hoechstens: int,
+    email: str,
+    passwort: str,
+    land: str,
+    sprache: str,
+) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    """Kennungen einer Liste und dazu die Rezepte, die in bekannt noch fehlen.
+
+    Bremst Cookidoo, kommen weniger zurück. Der nächste Aufruf holt den Rest.
+    """
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as session:
+        try:
+            cookidoo = await _angemeldet(session, email, passwort, land, sprache)
+            if liste == "merkliste":
+                kennungen = await cookidoo.merkliste()
+            else:
+                kennungen = next(
+                    (k for i, _, k in await cookidoo.eigene_listen() if i == liste), []
+                )
+            # Eigene Kreationen haben andere Kennungen. Sie stehen schon in Tandoor.
+            kennungen = [k for k in dict.fromkeys(kennungen) if ORIGINAL.fullmatch(k)][:hoechstens]
+            neu: dict[str, dict[str, Any]] = {}
+            pannen = 0
+            for kennung in kennungen:
+                if kennung in bekannt:
+                    continue
+                try:
+                    neu[kennung] = await cookidoo.original(kennung)
+                except (CookidooException, AttributeError, KeyError, TypeError, ValueError) as e:
+                    _LOG.warning("Cookidoo-Rezept %s nicht lesbar: %s", kennung, e)
+                    pannen += 1
+                    if pannen == 3:
+                        break
+            return kennungen, neu
+        except (CookidooException, aiohttp.ClientError, TimeoutError) as e:
+            raise _fehler(e) from e
+        except (AttributeError, KeyError, TypeError) as e:
+            raise TM7Fehler("Cookidoo liefert die Liste in einem unbekannten Format.") from e
 
 
 async def lege_an(datei: Rezeptdatei, email: str, passwort: str, land: str, sprache: str) -> str:

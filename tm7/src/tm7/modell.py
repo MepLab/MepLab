@@ -14,9 +14,9 @@ class Streng(BaseModel):
 class Original(Streng):
     """Rezept aus Tandoor. Die Zutatenzeilen gehen unverändert nach Cookidoo."""
 
-    tandoor_id: int
+    tandoor_id: int | str  # Cookidoo-Originale haben Kennungen wie "r123"
     name: str
-    portionen: int
+    portionen: float
     zutaten: list[str]
     schritte: list[str]
     warnungen: list[str] = Field(default_factory=list)

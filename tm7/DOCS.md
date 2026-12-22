@@ -40,6 +40,21 @@ Am Handy geht es auch über **Teilen > Home Assistant**. Das Rezept liegt dann i
 Klappt ein Link nicht: Text kopieren oder Screenshot hochladen. Für Screenshots muss das KI-Modell
 Bilder verstehen.
 
+## Wochenplan
+
+1. **Wochenplan öffnen** und eintragen, was im Kühlschrank ist, was ihr euch wünscht und wer mitisst.
+   Ein Kleinkind zählt als halbe Portion. Die Angaben merkt sich die App für den nächsten Plan.
+2. Auswählen, woher die Gerichte kommen: alle Rezepte aus Tandoor oder nur ein Schlagwort, dazu die
+   Cookidoo-Merkliste, eine eigene Cookidoo-Liste oder nichts aus Cookidoo.
+3. Gefällt ein Gericht nicht, **Anderes Gericht** drücken.
+4. **Einkaufsliste dazu erstellen** übernimmt alle Gerichte mit den passenden Mengen.
+
+Gebt den Familiengerichten in Tandoor ein Schlagwort wie „Familie“, dann wählt die App es von selbst
+vor. Rezepte aus Tandoor rechnet sie auf eure Portionen um. Originale aus Cookidoo haben feste Mengen,
+dort steht dabei, wie oft ihr sie kochen müsst.
+
+Ob ein Gericht zum Kleinkind passt und wie voll der Mixtopf wird, schätzt die KI. Prüft beides selbst.
+
 ## Einkaufsliste
 
 1. **Einkaufsliste erstellen** öffnen, Rezepte und Portionen wählen.
@@ -58,9 +73,11 @@ der Bring-App ein Passwort fest. Andere To-do-Listen in Home Assistant gehen auc
 - Geteilte Links öffnet sie im Internet, aber nie Adressen im Heimnetz.
 - In Cookidoo legt sie nur etwas an oder ändert es, wenn ihr auf den Knopf drückt. Löschen
   kann sie dort nur ein leeres Rezept, das sie selbst gerade angelegt hat und nicht füllen konnte.
+- Für den Wochenplan liest sie in Cookidoo die gewählte Liste und deren Rezepte. Dabei ändert sie
+  dort nichts.
 - In Home Assistant liest sie die vorhandenen Listen und trägt Zutaten ein, wenn ihr auf den Knopf
   drückt. Technisch bekommt sie dafür Zugriff auf die Schnittstelle von Home Assistant.
-- Rezepttexte und Screenshots gehen zum Lesen und Umwandeln an den eingetragenen KI-Anbieter.
+- Rezepttexte, Screenshots und die Angaben zum Wochenplan gehen an den eingetragenen KI-Anbieter.
 - Alle angemeldeten Nutzer eures Home Assistant können die App öffnen.
 - Zugangsdaten liegen in den Einstellungen der App und damit auch in Home-Assistant-Backups.
 

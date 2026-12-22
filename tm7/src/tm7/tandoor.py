@@ -1,5 +1,7 @@
 """Rezepte aus Tandoor lesen."""
 
+import asyncio
+import random
 from typing import Any
 
 import aiohttp
@@ -118,6 +120,35 @@ class Tandoor:
     async def daten(self, rezept_id: int) -> dict[str, Any]:
         return await self._get(f"recipe/{rezept_id}/")
 
+    async def schlagwoerter(self) -> list[dict[str, Any]]:
+        daten = await self._get("keyword/", page_size="200")
+        return [{"id": k["id"], "name": k.get("label") or k["name"]} for k in daten["results"]]
+
+    async def alle_daten(
+        self, schlagwort: int | None, hoechstens: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Vollständige Rezepte und wie viele es insgesamt gibt.
+
+        Sind es mehr als hoechstens, kommen die dran, die am längsten nicht gekocht wurden.
+        """
+        filter_ = {} if schlagwort is None else {"keywords_or": str(schlagwort)}
+        kurz: dict[int, str] = {}
+        for seite in range(1, 51):
+            daten = await self._get("recipe/", page_size="100", page=str(seite), **filter_)
+            kurz |= {r["id"]: r.get("last_cooked") or "" for r in daten["results"]}
+            if not daten.get("next"):
+                break
+        nummern = list(kurz)
+        random.shuffle(nummern)
+        nummern = sorted(nummern, key=lambda i: kurz[i])[:hoechstens]
+        gleichzeitig = asyncio.Semaphore(8)
+
+        async def hole(nummer: int) -> dict[str, Any]:
+            async with gleichzeitig:
+                return await self.daten(nummer)
+
+        return await asyncio.gather(*map(hole, nummern)), len(kurz)
+
     async def rezept(self, rezept_id: int) -> Original:
         return lese_rezept(await self.daten(rezept_id))
 
@@ -147,10 +178,10 @@ def menge_text(menge: float) -> str:
     return f"{menge:.2f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
-def zutat_text(zutat: dict[str, Any]) -> str:
+def zutat_text(zutat: dict[str, Any], faktor: float = 1) -> str:
     teile = []
     if not zutat.get("no_amount") and zutat.get("amount"):
-        teile.append(menge_text(float(zutat["amount"])))
+        teile.append(menge_text(float(zutat["amount"]) * faktor))
         if zutat.get("unit"):
             teile.append(zutat["unit"]["name"])
     teile.append(zutat["food"]["name"])
@@ -159,7 +190,10 @@ def zutat_text(zutat: dict[str, Any]) -> str:
     return f"{text}, {notiz}" if notiz else text
 
 
-def lese_rezept(daten: dict[str, Any]) -> Original:
+def lese_rezept(daten: dict[str, Any], portionen: float | None = None) -> Original:
+    """portionen rechnet die Mengen um. Ohne Angabe gilt, was in Tandoor steht."""
+    laut_rezept = float(daten.get("servings") or 1)
+    portionen = portionen or laut_rezept
     zutaten: list[str] = []
     schritte: list[str] = []
     warnungen: list[str] = []
@@ -169,7 +203,7 @@ def lese_rezept(daten: dict[str, Any]) -> Original:
         for zutat in sorted(schritt["ingredients"], key=lambda z: z.get("order") or 0):
             if zutat.get("is_header") or not zutat.get("food"):
                 continue
-            zutaten.append(zutat_text(zutat))
+            zutaten.append(zutat_text(zutat, portionen / laut_rezept))
         text = (schritt.get("instruction") or "").strip()
         if text:
             titel = (schritt.get("name") or "").strip()
@@ -183,7 +217,7 @@ def lese_rezept(daten: dict[str, Any]) -> Original:
     return Original(
         tandoor_id=daten["id"],
         name=daten["name"],
-        portionen=max(1, round(float(daten.get("servings") or 1))),
+        portionen=portionen,
         zutaten=zutaten,
         schritte=schritte,
         warnungen=warnungen,
