@@ -5,7 +5,8 @@ mit festen Regeln und legt sie nach eurer Freigabe in Cookidoo unter „Meine Kr
 
 ## Einrichten
 
-1. Reiter **Konfiguration** öffnen und die Zugänge eintragen.
+1. Unter **Einstellungen > Apps > TM7-Rezepte** den Reiter **Konfiguration** öffnen und die
+   Zugänge eintragen.
 2. Speichern und die App neu starten.
 3. **Benutzeroberfläche öffnen**. Fehlt noch etwas, steht es oben auf der Seite.
 

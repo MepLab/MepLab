@@ -1,5 +1,5 @@
 name: TM7-Rezepte
-version: "0.2.0"
+version: "0.2.1"
 slug: tm7_rezepte
 description: Wandelt Tandoor-Rezepte für den Thermomix TM7 um und legt sie in Cookidoo an
 url: https://github.com/MepLab/MepLab
@@ -13,16 +13,25 @@ ingress_port: 8099
 panel_icon: mdi:pot-steam
 panel_title: TM7-Rezepte
 panel_admin: false
+# Leere Vorgaben, damit Home Assistant alle Felder sofort zeigt. Fehlt die Vorgabe, blendet es
+# optionale Felder aus. "url" und "email" lassen keinen leeren Wert zu, deshalb "str".
 options:
+  tandoor_url: ""
+  tandoor_token: ""
+  ki_url: ""
+  ki_modell: ""
+  ki_schluessel: ""
+  cookidoo_email: ""
+  cookidoo_passwort: ""
   cookidoo_land: de
   cookidoo_sprache: de-DE
 schema:
-  tandoor_url: url?
+  tandoor_url: str?
   tandoor_token: password?
-  ki_url: url?
+  ki_url: str?
   ki_modell: str?
   ki_schluessel: password?
-  cookidoo_email: email?
+  cookidoo_email: str?
   cookidoo_passwort: password?
   cookidoo_land: str
   cookidoo_sprache: str
