@@ -70,7 +70,8 @@ ORIGINAL = re.compile(r"r\d+")
 ORIGINAL_LINK = re.compile(r"https?://(?:www\.)?cookidoo\.[a-z.]+/recipes/recipe/[\w-]+/(r\d+)\b")
 # Cookidoo setzt Gerätesymbole als eigene Schriftzeichen in den Text.
 SYMBOLE = {"\ue001": "Teig kneten", "\ue002": "Sanftrührstufe", "\ue003": "Linkslauf"}
-EIGENE_ZEICHEN = re.compile(r"[\ue000-\uf8ff]")
+# Alle anderen stehen nur neben dem Namen einer Betriebsart, der ohnehin dasteht.
+EIGENE_ZEICHEN = re.compile(r"\s*[\ue000-\uf8ff]\s*(?=[./,;)])|[\ue000-\uf8ff]")
 
 MODI = {
     "kneten": ThermomixMode.DOUGH,
@@ -280,10 +281,7 @@ def klartext(markup: str) -> str:
     text = html.unescape(re.sub(r"<[^>]+>", "", text))
     for zeichen, wort in SYMBOLE.items():
         text = text.replace(zeichen, wort)
-    if fremd := set(EIGENE_ZEICHEN.findall(text)):
-        _LOG.info("Unbekannte Cookidoo-Symbole: %s", sorted(f"{ord(z):x}" for z in fremd))
-        text = EIGENE_ZEICHEN.sub("", text)
-    return " ".join(text.split())
+    return " ".join(EIGENE_ZEICHEN.sub("", text).split())
 
 
 def zubereitung(daten: dict[str, Any]) -> list[str]:
@@ -304,7 +302,9 @@ def wie_tandoor(daten: dict[str, Any], link: str) -> dict[str, Any]:
             return float(angabe["value"]), ""
         von, bis = angabe.get("from"), angabe.get("to")
         # Bei „2 bis 3“ zählt für den Einkauf die größere Menge.
-        return float(bis or von or 0), f"{von:g} bis {bis:g}" if von and bis else ""
+        return float(bis or von or 0), f"{von:g} bis {bis:g}".replace(
+            ".", ","
+        ) if von and bis else ""
 
     zutaten = []
     for gruppe in daten["recipeIngredientGroups"]:

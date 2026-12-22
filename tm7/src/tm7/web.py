@@ -1272,13 +1272,13 @@ async def ansicht(request: web.Request) -> web.Response:
     else:
         gemerkt = lies_gemerkte(app)
         daten, quelle = gemerkt.get(nummer), "Cookidoo"
-        schritte = (daten or {}).get("schritte")
+        schritte = (daten or {}).get("zubereitung")
         if schritte is None:
             try:
                 neu, schritte = await hole_original(nummer)
                 if daten:
                     # Zwischendurch kann die Liste gewachsen sein.
-                    alle = lies_gemerkte(app) | {nummer: neu | {"schritte": schritte}}
+                    alle = lies_gemerkte(app) | {nummer: neu | {"zubereitung": schritte}}
                     app[ZUSTAND].originale.write_text(json.dumps(alle), encoding="utf-8")
                 daten = neu
             except TM7Fehler as e:

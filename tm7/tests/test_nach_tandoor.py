@@ -28,7 +28,7 @@ DATEN = {
                 },
                 {
                     "title": "2",
-                    "formattedText": "Alles <nobr>10 Min./100°C/\ue003/Stufe 1</nobr> garen.\ue0ff",
+                    "formattedText": "Alles <nobr>10 Min./100°C/\ue003/Stufe 1</nobr> garen und \ue0ff /Kurz \ue01e .",
                 },
             ],
         }
@@ -44,7 +44,7 @@ def antwort(*schritte):
 def test_schritte_als_text():
     assert SCHRITTE == [
         "Soße: Möhren 5 Sek./Stufe 5 zerkleinern & umfüllen.",
-        "Alles 10 Min./100°C/Linkslauf/Stufe 1 garen.",
+        "Alles 10 Min./100°C/Linkslauf/Stufe 1 garen und/Kurz.",
     ]
     assert klartext("<p>Eins</p><p>zwei<br/>drei</p>") == "Eins zwei drei"
     assert zubereitung(COOKIDOO) == []
@@ -68,6 +68,17 @@ def test_umschreiben_ohne_geraet():
         (None, "", "Salz"),
     ]
     assert (rezept.portionen, rezept.arbeitszeit_min, rezept.wartezeit_min) == (4, 10, 25)
+
+    # Spülwasser fällt weg, andere Zutaten nie.
+    wasser = {"food": {"name": "Wasser"}, "unit": {"name": "g"}, "amount": 1000.0, "note": ""}
+    schritt = REZEPT["steps"][0]
+    nass = {**REZEPT, "steps": [{**schritt, "ingredients": [wasser, *schritt["ingredients"]]}]}
+
+    async def spuelt(_):
+        return json.dumps({"schritte": ["Garen."], "nur_zum_spuelen": [1, 2]})
+
+    rezept, _ = asyncio.run(klassisch.schreibe_um(spuelt, nass, SCHRITTE))
+    assert [z.name for z in rezept.zutaten] == ["Möhren", "Knoblauchzehen", "Salz"]
 
     async def stur(_):
         return antwort("Im Mixtopf garen.")

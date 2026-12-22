@@ -1,4 +1,4 @@
-# 0.11.0
+# 0.11.1
 
 - Ein Tipp auf ein Rezept zeigt jetzt das ganze Rezept mit Bild, Zutaten und Zubereitung.
 - Rezepte von der Cookidoo-Merkliste lassen sich nach Tandoor holen. Die KI schreibt die Schritte so um,
