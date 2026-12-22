@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 import aiohttp
 from pydantic import ValidationError
@@ -10,7 +11,7 @@ from .fehler import TM7Fehler
 from .modell import Original, Vorschlag
 from .regeln import pruefe
 
-Nachrichten = list[dict[str, str]]
+Nachrichten = list[dict[str, Any]]
 Frage = Callable[[Nachrichten], Awaitable[str]]
 
 ANWEISUNG = """\
@@ -80,10 +81,14 @@ def ki_verbindung(session: aiohttp.ClientSession, url: str, modell: str, schlues
     return frage
 
 
-def lese_antwort(text: str) -> Vorschlag:
-    """Liest das JSON-Objekt, auch wenn das Modell Text darum herum schreibt."""
+def json_teil(text: str) -> str:
+    """Findet das JSON-Objekt, auch wenn das Modell Text darum herum schreibt."""
     start, ende = text.find("{"), text.rfind("}")
-    return Vorschlag.model_validate_json(text[start : ende + 1] if start >= 0 else text)
+    return text[start : ende + 1] if start >= 0 else text
+
+
+def lese_antwort(text: str) -> Vorschlag:
+    return Vorschlag.model_validate_json(json_teil(text))
 
 
 def eingabe(original: Original) -> str:

@@ -4,7 +4,9 @@ import asyncio
 import hashlib
 import logging
 import os
+import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
@@ -13,15 +15,17 @@ from typing import Any
 import aiohttp
 from aiohttp import web
 
-from . import config
-from .anzeige import einstellung_text
-from .cookidoo import aktualisiere, lege_an, teste_anmeldung, uebertrage_bild
+from . import config, teilen
+from .anzeige import einstellung_text, tandoor_text
+from .cookidoo import aktualisiere, als_jpeg, lege_an, teste_anmeldung, uebertrage_bild
 from .dienste import cookidoo_zugang, ki, lade, speichere, tandoor
+from .eingang import Eintrag, lies_rezept, pruefe_uebernahme
 from .einkauf import namen, portionen_von, sammle
 from .fehler import TM7Fehler
 from .hausliste import Hauslisten
 from .ki import wandle_um
 from .modell import PLATZHALTER, Rezeptdatei
+from .quelle import finde_link, lade_bild, lies_link
 from .regeln import pruefe
 
 INGRESS = "172.30.32.2"
@@ -43,10 +47,16 @@ class Zustand:
     erlaubt: set[str]
     laufend: dict[int, asyncio.Task[None]] = field(default_factory=dict)
     fehler: dict[int, str] = field(default_factory=dict)
+    liest: dict[str, asyncio.Task[None]] = field(default_factory=dict)
+    speichert: set[str] = field(default_factory=set)
     hochladen: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def pfad(self, rezept_id: int) -> Path:
         return self.ordner / f"{rezept_id}.json"
+
+    @property
+    def eingang(self) -> Path:
+        return self.ordner.parent / "eingang"
 
     @property
     def vorrat(self) -> Path:
@@ -166,10 +176,8 @@ async def rezept(request: web.Request) -> web.Response:
     return web.json_response(ergebnis)
 
 
-async def umwandeln(request: web.Request) -> web.Response:
-    app, rezept_id = request.app, nummer(request)
+def starte_umwandlung(app: web.Application, rezept_id: int, wunsch: str = "") -> None:
     zustand = app[ZUSTAND]
-    wunsch = str((await json_daten(request)).get("wunsch") or "").strip()[:1000]
     if rezept_id in zustand.laufend:
         raise TM7Fehler("Dieses Rezept wird gerade umgewandelt.")
     quelle, frage = tandoor(app[SITZUNG]), ki(app[SITZUNG])
@@ -203,6 +211,11 @@ async def umwandeln(request: web.Request) -> web.Response:
 
     zustand.fehler.pop(rezept_id, None)
     zustand.laufend[rezept_id] = asyncio.create_task(arbeite())
+
+
+async def umwandeln(request: web.Request) -> web.Response:
+    wunsch = str((await json_daten(request)).get("wunsch") or "").strip()[:1000]
+    starte_umwandlung(request.app, nummer(request), wunsch)
     return web.json_response({"laeuft": True})
 
 
@@ -221,8 +234,13 @@ async def hochladen(request: web.Request) -> web.Response:
         ersetzt = datei.cookidoo_id is not None and not neu
         kennung = await (aktualisiere if ersetzt else lege_an)(datei, *zugang)
         merke(pfad, datei, cookidoo_id=kennung, bild=datei.bild if ersetzt else None)
-        hinweis = await sende_bild(request, pfad, datei, kennung, ersetzt, zugang)
-    return web.json_response({"ok": True, "hinweis": hinweis})
+        hinweise = [await sende_bild(request, pfad, datei, kennung, ersetzt, zugang)]
+        try:
+            quelle = tandoor(request.app[SITZUNG])
+            await quelle.setze_tm7_schritt(nummer(request), tandoor_text(datei))
+        except TM7Fehler as e:
+            hinweise.append(f"Die TM7-Fassung steht noch nicht in Tandoor. {e}")
+    return web.json_response({"ok": True, "hinweis": " ".join(h for h in hinweise if h) or None})
 
 
 def merke(pfad: Path, datei: Rezeptdatei, **werte: str | None) -> None:
@@ -345,23 +363,216 @@ async def loeschen(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
-async def anmeldung(_request: web.Request) -> web.Response:
-    await teste_anmeldung(*cookidoo_zugang())
+def sichere(app: web.Application, eintrag: Eintrag) -> None:
+    ordner = app[ZUSTAND].eingang
+    ordner.mkdir(parents=True, exist_ok=True)
+    (ordner / f"{eintrag.id}.json").write_text(eintrag.model_dump_json(), encoding="utf-8")
+
+
+def eintraege(app: web.Application) -> list[Eintrag]:
+    pfade = sorted(
+        app[ZUSTAND].eingang.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
+    )
+    return [Eintrag.model_validate_json(p.read_text(encoding="utf-8")) for p in pfade]
+
+
+def eintrag_aus(request: web.Request) -> Eintrag:
+    pfad = request.app[ZUSTAND].eingang / f"{request.match_info['id']}.json"
+    if not pfad.is_file():
+        raise TM7Fehler("Dieser Eintrag ist nicht mehr da.")
+    return Eintrag.model_validate_json(pfad.read_text(encoding="utf-8"))
+
+
+def starte_lesen(
+    app: web.Application, eintrag: Eintrag, wunsch: str = "", melden: bool = False
+) -> None:
+    zustand = app[ZUSTAND]
+    if eintrag.id in zustand.liest:
+        raise TM7Fehler("Dieses Rezept wird gerade gelesen.")
+    frage = ki(app[SITZUNG])
+
+    async def arbeite() -> None:
+        try:
+            if eintrag.link and not eintrag.text and not eintrag.bilder:
+                fund = await lies_link(eintrag.link)
+                eintrag.text, eintrag.bildadresse = fund.text, fund.bild
+            eintrag.rezept = await lies_rezept(
+                frage, eintrag.text, eintrag.bilder, eintrag.rezept, wunsch
+            )
+            material = None if eintrag.bilder else f"{eintrag.text} {wunsch}"
+            eintrag.warnungen = pruefe_uebernahme(eintrag.rezept, material)
+            eintrag.fehler = None
+        except TM7Fehler as e:
+            eintrag.fehler = str(e)
+        except Exception:  # noqa: BLE001 - läuft im Hintergrund, sonst sieht es niemand
+            _LOG.exception("Lesen von Eintrag %s fehlgeschlagen", eintrag.id)
+            eintrag.fehler = "Unerwarteter Fehler. Einzelheiten stehen im Protokoll."
+        finally:
+            sichere(app, eintrag)
+            zustand.liest.pop(eintrag.id, None)
+        if melden:
+            text = eintrag.fehler or f"„{eintrag.rezept.name}“ liegt zum Prüfen im Eingang."
+            with suppress(TM7Fehler):
+                await Hauslisten(app[SITZUNG]).melde(
+                    "TM7-Rezepte", f"{text}\n\n{eintrag.link}", eintrag.id
+                )
+
+    eintrag.fehler = None
+    sichere(app, eintrag)
+    zustand.liest[eintrag.id] = asyncio.create_task(arbeite())
+
+
+def nimm_link(app: web.Application, link: str, melden: bool = False) -> str:
+    """Liest einen Link ein. Denselben Link kein zweites Mal, außer er schlug fehl."""
+    for alt in eintraege(app):
+        if alt.link == link:
+            if (alt.fehler or not alt.rezept) and alt.id not in app[ZUSTAND].liest:
+                starte_lesen(app, alt, melden=melden)
+            return alt.id
+    eintrag = Eintrag(id=uuid.uuid4().hex[:12], link=link)
+    starte_lesen(app, eintrag, melden=melden)
+    return eintrag.id
+
+
+async def eingang_neu(request: web.Request) -> web.Response:
+    daten = await json_daten(request)
+    text = str(daten.get("text") or "").strip()[:40_000]
+    bilder = daten.get("bilder") or []
+    if not isinstance(bilder, list) or len(bilder) > 5:
+        raise TM7Fehler("Bitte höchstens fünf Bilder auf einmal.")
+    if not all(isinstance(b, str) and b.startswith("data:image/jpeg;base64,") for b in bilder):
+        raise TM7Fehler("Ein Bild lässt sich nicht lesen.")
+    link = finde_link(text)
+    # Ein geteilter Link bringt oft Titel oder Werbesatz mit. Ein ganzes Rezept ist länger.
+    if link and not bilder and len(text) - len(link) < 200:
+        return web.json_response({"id": nimm_link(request.app, link)})
+    if not text and not bilder:
+        raise TM7Fehler("Bitte einen Link, einen Text oder ein Bild angeben.")
+    eintrag = Eintrag(id=uuid.uuid4().hex[:12], link=link, text=text or None, bilder=bilder)
+    starte_lesen(request.app, eintrag)
+    return web.json_response({"id": eintrag.id})
+
+
+async def eingang_liste(request: web.Request) -> web.Response:
+    liest = request.app[ZUSTAND].liest
+    return web.json_response(
+        [
+            {
+                "id": e.id,
+                "name": e.rezept.name if e.rezept else e.link or "Eingefügtes Rezept",
+                "stand": "liest"
+                if e.id in liest
+                else "bereit"
+                if e.rezept and not e.fehler
+                else "fehler",
+            }
+            for e in eintraege(request.app)
+            if e.tandoor_id is None
+        ]
+    )
+
+
+async def eingang_eintrag(request: web.Request) -> web.Response:
+    e = eintrag_aus(request)
+    return web.json_response(
+        {
+            "laeuft": e.id in request.app[ZUSTAND].liest,
+            "link": e.link,
+            "text": e.text,
+            "rezept": e.rezept.model_dump() if e.rezept else None,
+            "warnungen": e.warnungen,
+            "fehler": e.fehler or (None if e.rezept else "Das Lesen wurde unterbrochen."),
+            "tandoor_id": e.tandoor_id,
+        }
+    )
+
+
+async def eingang_korrigieren(request: web.Request) -> web.Response:
+    e = eintrag_aus(request)
+    if e.tandoor_id is not None:
+        raise TM7Fehler("Das Rezept liegt schon in Tandoor. Bitte dort ändern.")
+    starte_lesen(
+        request.app, e, str((await json_daten(request)).get("wunsch") or "").strip()[:1000]
+    )
+    return web.json_response({"laeuft": True})
+
+
+async def eingang_speichern(request: web.Request) -> web.Response:
+    """Legt das normale Rezept in Tandoor an und startet die TM7-Fassung."""
+    zustand, e = request.app[ZUSTAND], eintrag_aus(request)
+    if e.rezept is None or e.id in zustand.liest or e.id in zustand.speichert:
+        raise TM7Fehler("Das Rezept ist noch nicht fertig.")
+    if e.tandoor_id is not None:
+        return web.json_response({"id": e.tandoor_id, "hinweis": None})
+    zustand.speichert.add(e.id)
+    try:
+        ziel = tandoor(request.app[SITZUNG])
+        e.tandoor_id = await ziel.lege_an(e.rezept, e.link)
+        e.bilder = []
+        sichere(request.app, e)
+    finally:
+        zustand.speichert.discard(e.id)
+    hinweis = None
+    if e.bildadresse:
+        try:
+            bild = await lade_bild(e.bildadresse)
+            await ziel.setze_bild(e.tandoor_id, await asyncio.to_thread(als_jpeg, bild))
+        except TM7Fehler as f:
+            _LOG.warning("Bild zu Rezept %s: %s", e.tandoor_id, f)
+            hinweis = "Das Bild kam nicht mit. Du kannst es in Tandoor selbst hinzufügen."
+    if e.rezept.eignung != "nicht":
+        starte_umwandlung(request.app, e.tandoor_id)
+    return web.json_response({"id": e.tandoor_id, "hinweis": hinweis})
+
+
+async def eingang_loeschen(request: web.Request) -> web.Response:
+    zustand, e = request.app[ZUSTAND], eintrag_aus(request)
+    if e.id in zustand.liest or e.id in zustand.speichert:
+        raise TM7Fehler("Dieses Rezept wird gerade bearbeitet.")
+    (zustand.eingang / f"{e.id}.json").unlink(missing_ok=True)
     return web.json_response({"ok": True})
+
+
+async def anmeldung(request: web.Request) -> web.Response:
+    zeilen = []
+    try:
+        darf = await tandoor(request.app[SITZUNG]).darf_schreiben()
+        zeilen.append(
+            "Tandoor: in Ordnung."
+            if darf
+            else "Tandoor: Der Token gilt nicht oder darf nur lesen. Zum Speichern neuer Rezepte "
+            "braucht er Lese- und Schreibrechte."
+        )
+    except TM7Fehler as e:
+        zeilen.append(f"Tandoor: {e}")
+    try:
+        await teste_anmeldung(*cookidoo_zugang())
+        zeilen.append("Cookidoo: in Ordnung.")
+    except TM7Fehler as e:
+        zeilen.append(str(e))
+    return web.json_response({"text": " ".join(zeilen)})
 
 
 async def _dienste(app: web.Application):
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as session:
         app[SITZUNG] = session
+
+        async def annehmen(link: str) -> None:
+            try:
+                nimm_link(app, link, melden=True)
+            except TM7Fehler as e:
+                _LOG.warning("Geteilter Link nicht angenommen: %s", e)
+
+        ohr = asyncio.create_task(teilen.horche(session, annehmen))
         yield
-        aufgaben = list(app[ZUSTAND].laufend.values())
+        aufgaben = [ohr, *app[ZUSTAND].laufend.values(), *app[ZUSTAND].liest.values()]
         for aufgabe in aufgaben:
             aufgabe.cancel()
         await asyncio.gather(*aufgaben, return_exceptions=True)
 
 
 def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
-    app = web.Application(middlewares=[schutz])
+    app = web.Application(middlewares=[schutz], client_max_size=20_000_000)
     app[ZUSTAND] = Zustand(ordner, erlaubt)
     app.cleanup_ctx.append(_dienste)
     app.add_routes(
@@ -375,6 +586,12 @@ def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
             web.post(r"/api/rezepte/{id:\d+}/hochladen", hochladen),
             web.post(r"/api/rezepte/{id:\d+}/loeschen", loeschen),
             web.post("/api/anmeldung", anmeldung),
+            web.get("/api/eingang", eingang_liste),
+            web.post("/api/eingang", eingang_neu),
+            web.get(r"/api/eingang/{id:[0-9a-f]{12}}", eingang_eintrag),
+            web.post(r"/api/eingang/{id:[0-9a-f]{12}}/korrigieren", eingang_korrigieren),
+            web.post(r"/api/eingang/{id:[0-9a-f]{12}}/speichern", eingang_speichern),
+            web.post(r"/api/eingang/{id:[0-9a-f]{12}}/loeschen", eingang_loeschen),
             web.get("/api/vorrat", vorrat),
             web.post("/api/vorrat", vorrat),
             web.post("/api/einkauf", einkauf),

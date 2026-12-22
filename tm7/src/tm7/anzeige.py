@@ -58,6 +58,18 @@ def schritt_text(schritt: Schritt) -> str:
     return schritt.text.replace(PLATZHALTER, einstellung_text(schritt.einstellung), 1)
 
 
+def tandoor_text(datei: Rezeptdatei) -> str:
+    """Die TM7-Fassung als Text für einen eigenen Schritt in Tandoor."""
+    zeilen = [f"Für den Thermomix TM7, {datei.original.portionen} Portionen:", ""]
+    for i, s in enumerate(datei.vorschlag.schritte, 1):
+        text = s.text
+        if s.einstellung:
+            text = text.replace(PLATZHALTER, f"**{einstellung_text(s.einstellung)}**", 1)
+        zeilen.append(f"{i}. {text}")
+    zeilen += ["", "*Automatisch erstellt. Die App TM7-Rezepte überschreibt Änderungen hier.*"]
+    return "\n".join(zeilen)
+
+
 def vorschau(datei: Rezeptdatei, fehler: list[str], warnungen: list[str]) -> str:
     o, v = datei.original, datei.vorschlag
     zeilen = [

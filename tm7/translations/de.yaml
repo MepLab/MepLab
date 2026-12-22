@@ -4,7 +4,7 @@ configuration:
     description: Zum Beispiel http://192.168.1.20:8080, ohne /api am Ende.
   tandoor_token:
     name: Tandoor-Token
-    description: In Tandoor unter Einstellungen > API erstellen. Leserechte genügen.
+    description: In Tandoor unter Einstellungen > API erstellen. Der Token braucht Lese- und Schreibrechte.
   ki_url:
     name: KI-Adresse
     description: OpenAI-kompatible Adresse des Anbieters, zum Beispiel https://api.openai.com/v1.

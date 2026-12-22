@@ -47,6 +47,7 @@ def starte(ablauf, ordner, monkeypatch, antwort=None, erlaubt="127.0.0.1"):
             lambda _: _json({"results": [{"id": 42, "name": "Kürbissuppe"}]}),
         )
         dienste.router.add_get("/api/recipe/42/", lambda _: _json(TANDOOR))
+        dienste.router.add_patch("/api/recipe/42/", lambda _: _json({}))
         dienste.router.add_post("/v1/chat/completions", ki)
         async with TestServer(dienste) as server:
             url = str(server.make_url("")).rstrip("/")

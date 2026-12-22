@@ -8,6 +8,7 @@ TANDOOR = {
     "servings": 4,
     "steps": [
         {
+            "id": 7,
             "name": "",
             "order": 1,
             "instruction": "Backofen aus lassen. Kürbis braten und kochen.",
@@ -32,6 +33,7 @@ TANDOOR = {
             ],
         },
         {
+            "id": 8,
             "name": "Fertigstellen",
             "order": 2,
             "instruction": "Mit Brühe pürieren, salzen.",

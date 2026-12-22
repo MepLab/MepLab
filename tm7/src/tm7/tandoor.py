@@ -5,8 +5,11 @@ from typing import Any
 import aiohttp
 from yarl import URL
 
+from .eingang import Normalrezept
 from .fehler import TM7Fehler
 from .modell import Original
+
+TM7_SCHRITT = "TM7-Fassung"
 
 
 class Tandoor:
@@ -15,20 +18,98 @@ class Tandoor:
         self._url = url.rstrip("/").removesuffix("/api")
         self._headers = {"Authorization": f"Bearer {token}"}
 
-    async def _get(self, pfad: str, **params: str) -> Any:
+    async def _anfrage(self, art: str, pfad: str, **mehr: Any) -> Any:
         try:
-            async with self._session.get(
-                f"{self._url}/api/{pfad}", headers=self._headers, params=params
+            async with self._session.request(
+                art, f"{self._url}/api/{pfad}", headers=self._headers, **mehr
             ) as antwort:
+                if antwort.status == 403 and art != "GET":
+                    raise TM7Fehler(
+                        "Der Tandoor-Token darf nur lesen. Bitte in Tandoor einen Token mit Lese- "
+                        "und Schreibrechten erstellen und in den Einstellungen der App eintragen."
+                    )
                 if antwort.status in (401, 403):
                     raise TM7Fehler("Tandoor lehnt den Zugriff ab. Bitte TANDOOR_TOKEN prüfen.")
                 if antwort.status == 404:
                     raise TM7Fehler("Tandoor kennt dieses Rezept nicht.")
                 if antwort.status >= 400:
-                    raise TM7Fehler(f"Tandoor meldet Fehler {antwort.status}.")
+                    grund = (await antwort.text())[:200] if antwort.status == 400 else ""
+                    raise TM7Fehler(f"Tandoor meldet Fehler {antwort.status}. {grund}".strip())
                 return await antwort.json()
         except (aiohttp.ClientError, TimeoutError, ValueError) as e:
             raise TM7Fehler(f"Tandoor ist nicht erreichbar oder antwortet nicht lesbar: {e}") from e
+
+    async def _get(self, pfad: str, **params: str) -> Any:
+        return await self._anfrage("GET", pfad, params=params)
+
+    async def darf_schreiben(self) -> bool:
+        """Fragt mit leeren Daten. Tandoor lehnt sie immer ab, legt also nichts an."""
+        try:
+            async with self._session.post(
+                f"{self._url}/api/recipe/", headers=self._headers, json={}
+            ) as antwort:
+                if antwort.status == 400:
+                    return True
+                if antwort.status in (401, 403):
+                    return False
+                raise TM7Fehler(f"Tandoor meldet Fehler {antwort.status}.")
+        except (aiohttp.ClientError, TimeoutError) as e:
+            raise TM7Fehler(f"Tandoor ist nicht erreichbar: {e}") from e
+
+    async def lege_an(self, rezept: Normalrezept, link: str | None) -> int:
+        zutaten = [
+            {
+                "food": {"name": z.name},
+                "unit": {"name": z.einheit} if z.einheit and z.menge else None,
+                "amount": round(z.menge or 0, 4),
+                "no_amount": not z.menge,
+                "note": z.notiz,
+                "order": i,
+            }
+            for i, z in enumerate(rezept.zutaten)
+        ]
+        schritte = [
+            {"name": "", "instruction": text, "order": i, "ingredients": [] if i else zutaten}
+            for i, text in enumerate(rezept.schritte)
+        ]
+        daten = {
+            "name": rezept.name,
+            "description": rezept.beschreibung[:512],
+            "servings": rezept.portionen or 1,
+            "working_time": rezept.arbeitszeit_min or 0,
+            "waiting_time": rezept.wartezeit_min or 0,
+            "internal": True,
+            "steps": schritte,
+        }
+        if link and len(link) <= 1024:
+            daten["source_url"] = link
+        return (await self._anfrage("POST", "recipe/", json=daten))["id"]
+
+    async def setze_bild(self, rezept_id: int, jpeg: bytes) -> None:
+        formular = aiohttp.FormData()
+        formular.add_field("image", jpeg, filename="bild.jpg", content_type="image/jpeg")
+        await self._anfrage("PUT", f"recipe/{rezept_id}/image/", data=formular)
+
+    async def setze_tm7_schritt(self, rezept_id: int, text: str) -> None:
+        """Hängt die TM7-Fassung als eigenen Schritt an oder erneuert nur diesen.
+
+        Die übrigen Schritte gehen nur mit ihrer Nummer zurück. So kann Tandoor an ihnen
+        nichts ändern.
+        """
+        vorher = (await self.daten(rezept_id))["steps"]
+        for schritt in vorher:
+            if schritt.get("name") == TM7_SCHRITT:
+                await self._anfrage("PATCH", f"step/{schritt['id']}/", json={"instruction": text})
+                return
+        neu = {
+            "name": TM7_SCHRITT,
+            "instruction": text,
+            "order": max((s.get("order") or 0 for s in vorher), default=0) + 1,
+            "ingredients": [],
+            "show_ingredients_table": False,
+        }
+        schritte = [{"id": s["id"]} for s in vorher] + [neu]
+        await self._anfrage("PATCH", f"recipe/{rezept_id}/", json={"steps": schritte})
 
     async def suche(self, text: str = "") -> list[tuple[int, str]]:
         daten = await self._get("recipe/", query=text, page_size="50")
@@ -83,6 +164,8 @@ def lese_rezept(daten: dict[str, Any]) -> Original:
     schritte: list[str] = []
     warnungen: list[str] = []
     for schritt in sorted(daten["steps"], key=lambda s: s.get("order") or 0):
+        if schritt.get("name") == TM7_SCHRITT:  # stammt von dieser App
+            continue
         for zutat in sorted(schritt["ingredients"], key=lambda z: z.get("order") or 0):
             if zutat.get("is_header") or not zutat.get("food"):
                 continue

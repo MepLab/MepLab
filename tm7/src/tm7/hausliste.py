@@ -59,3 +59,8 @@ class Hauslisten:
         elif menge:
             daten["item"] = f"{name} ({menge})"
         await self._anfrage("POST", "services/todo/add_item", daten)
+
+    async def melde(self, titel: str, text: str, kennung: str) -> None:
+        """Zeigt eine Benachrichtigung in der Glocke von Home Assistant."""
+        daten = {"title": titel, "message": text, "notification_id": f"tm7_{kennung}"}
+        await self._anfrage("POST", "services/persistent_notification/create", daten)

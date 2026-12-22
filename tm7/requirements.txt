@@ -15,14 +15,20 @@ annotated-types==0.8.0
     # via pydantic
 attrs==26.1.0
     # via aiohttp
+certifi==2026.11.20
+    # via requests
 cffi==2.1.1 ; platform_python_implementation != 'PyPy'
     # via cryptography
+charset-normalizer==3.5.3
+    # via requests
 cookidoo-api==0.19.0
     # via tm7
 cryptography==51.0.1
     # via
     #   firebase-messaging
     #   http-ece
+defusedxml==0.7.1
+    # via youtube-transcript-api
 firebase-messaging==0.4.5
     # via cookidoo-api
 frozenlist==1.8.0
@@ -32,7 +38,9 @@ frozenlist==1.8.0
 http-ece==1.1.0
     # via firebase-messaging
 idna==3.22
-    # via yarl
+    # via
+    #   requests
+    #   yarl
 isodate==0.7.2
     # via cookidoo-api
 multidict==7.3.0
@@ -53,6 +61,8 @@ pydantic==2.14.4
     # via tm7
 pydantic-core==2.50.5
     # via pydantic
+requests==2.34.2
+    # via youtube-transcript-api
 typing-extensions==4.16.0
     # via
     #   aiohttp
@@ -62,5 +72,9 @@ typing-extensions==4.16.0
     #   typing-inspection
 typing-inspection==0.4.5
     # via pydantic
+urllib3==2.8.1
+    # via requests
 yarl==1.25.1
     # via aiohttp
+youtube-transcript-api==1.2.6
+    # via tm7

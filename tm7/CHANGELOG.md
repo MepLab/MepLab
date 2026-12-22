@@ -1,3 +1,11 @@
+# 0.4.0
+
+- Neue Rezepte per Link, eingefügtem Text oder Screenshot. Die App schätzt ein, ob sich der TM7 dafür
+  eignet, und speichert das normale Rezept in Tandoor.
+- Links vom Handy über „Teilen > Home Assistant“.
+- Beim Senden an Cookidoo kommt in Tandoor ein eigener Schritt „TM7-Fassung“ dazu.
+- „Zugänge testen“ prüft auch Tandoor. Der Tandoor-Token braucht jetzt Schreibrechte.
+
 # 0.3.1
 
 - Der Grundvorrat erkennt auch Zusätze wie „Wasser zum Kochen“.

@@ -22,6 +22,24 @@ Adressen für **KI-Adresse** (OpenAI-kompatible Schnittstelle):
 
 Ein Chat-Abo reicht nicht, ihr braucht einen API-Schlüssel. Abgerechnet wird nach Verbrauch.
 
+## Neue Rezepte
+
+Link, Rezepttext oder Screenshots einfügen, das gelesene Rezept mit dem Original vergleichen und in
+Tandoor speichern. Dort steht es so, dass ihr es ohne Thermomix kochen könnt. Die TM7-Fassung prüft
+ihr danach und sendet sie an Cookidoo. In Tandoor kommt sie als eigener letzter Schritt dazu.
+
+Am Handy geht es auch über **Teilen > Home Assistant**. Das Rezept liegt dann im Eingang.
+
+| Quelle | Was die App lesen kann |
+| --- | --- |
+| Rezeptseiten | Meist alles. Einzelne Seiten sperren automatische Zugriffe. |
+| YouTube | Beschreibung und Untertitel, nicht das Bild. |
+| TikTok | Nur den Beschreibungstext. |
+| Instagram, Facebook | Nur, wenn der Text ohne Anmeldung sichtbar ist, also oft nichts. |
+
+Klappt ein Link nicht: Text kopieren oder Screenshot hochladen. Für Screenshots muss das KI-Modell
+Bilder verstehen.
+
 ## Einkaufsliste
 
 1. **Einkaufsliste erstellen** öffnen, Rezepte und Portionen wählen.
@@ -35,12 +53,14 @@ der Bring-App ein Passwort fest. Andere To-do-Listen in Home Assistant gehen auc
 
 ## Was die App darf und was nicht
 
-- Tandoor liest sie nur.
+- In Tandoor legt sie neue Rezepte an, wenn ihr auf den Knopf drückt. An vorhandenen Rezepten ergänzt
+  oder erneuert sie nur den Schritt „TM7-Fassung“.
+- Geteilte Links öffnet sie im Internet, aber nie Adressen im Heimnetz.
 - In Cookidoo legt sie nur etwas an oder ändert es, wenn ihr auf den Knopf drückt. Löschen
   kann sie dort nur ein leeres Rezept, das sie selbst gerade angelegt hat und nicht füllen konnte.
 - In Home Assistant liest sie die vorhandenen Listen und trägt Zutaten ein, wenn ihr auf den Knopf
   drückt. Technisch bekommt sie dafür Zugriff auf die Schnittstelle von Home Assistant.
-- Der Rezepttext geht zur Umwandlung an den eingetragenen KI-Anbieter.
+- Rezepttexte und Screenshots gehen zum Lesen und Umwandeln an den eingetragenen KI-Anbieter.
 - Alle angemeldeten Nutzer eures Home Assistant können die App öffnen.
 - Zugangsdaten liegen in den Einstellungen der App und damit auch in Home-Assistant-Backups.
 

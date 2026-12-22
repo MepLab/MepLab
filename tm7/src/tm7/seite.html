@@ -25,6 +25,9 @@ h1:focus{outline:0!important}
 input,textarea{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--linie);border-radius:8px;background:var(--karte)}
 form{display:flex;gap:8px;margin:16px 0}
 form input{min-width:0;flex:1}
+form.hoch{display:block;margin:0}
+.eigen{padding-left:22px;margin:0}
+.eigen li{margin-bottom:8px;overflow-wrap:anywhere}
 .liste{list-style:none;margin:0;padding:0;background:var(--karte);border:1px solid var(--linie);border-radius:10px}
 .liste li+li{border-top:1px solid var(--linie)}
 .liste button{width:100%;border:0;background:none;text-align:left;display:flex;justify-content:space-between;gap:16px;align-items:center;padding:12px 16px}
@@ -61,8 +64,19 @@ label{display:block;margin-bottom:6px}
 <main>
 <section id="start">
   <h1>TM7-Rezepte</h1>
-  <p class="leise">Rezept aus Tandoor wählen, umwandeln, prüfen und an Cookidoo senden.</p>
+  <p class="leise">Rezepte sammeln, für den TM7 umwandeln, prüfen und an Cookidoo senden.</p>
   <div id="einrichten" class="meldung gelb" hidden></div>
+  <h2>Neues Rezept</h2>
+  <form id="neu" class="hoch">
+    <label for="neutext">Link oder Rezepttext einfügen</label>
+    <textarea id="neutext" rows="2" maxlength="40000" placeholder="https://www.chefkoch.de/rezepte/..."></textarea>
+    <div class="knoepfe"><button class="haupt" id="neulesen">Rezept lesen</button>
+      <button type="button" id="bildwahl">Screenshot wählen</button></div>
+    <input id="neubild" type="file" accept="image/*" multiple hidden>
+  </form>
+  <div id="neufehler" class="meldung rot" role="alert" hidden></div>
+  <div id="eingang"></div>
+  <h2>Aus Tandoor</h2>
   <form id="suche" role="search">
     <input id="suchtext" type="search" aria-label="Rezept in Tandoor suchen" placeholder="Rezept in Tandoor suchen">
     <button class="haupt">Suchen</button>
@@ -72,7 +86,7 @@ label{display:block;margin-bottom:6px}
   <div class="knoepfe"><button id="zumeinkauf">Einkaufsliste erstellen</button></div>
   <h2>Umgewandelte Rezepte</h2>
   <div id="fertige"></div>
-  <div class="knoepfe"><button id="anmeldung" class="link">Cookidoo-Anmeldung testen</button></div>
+  <div class="knoepfe"><button id="anmeldung" class="link">Zugänge testen</button></div>
   <p id="anmeldetext" role="status"></p>
 </section>
 <section id="detail" hidden>
@@ -82,6 +96,14 @@ label{display:block;margin-bottom:6px}
   <div id="stand" class="meldung gut" role="status" hidden></div>
   <div id="fehler" class="meldung rot" role="alert" hidden></div>
   <div id="inhalt"></div>
+</section>
+<section id="neues" hidden>
+  <button id="neueszurueck" class="link">Zurück zur Übersicht</button>
+  <h1 id="neuesname" tabindex="-1"></h1>
+  <p id="neuesdaten" class="leise"></p>
+  <div id="neuesstand" class="meldung gut" role="status" hidden></div>
+  <div id="neuesfehler" class="meldung rot" role="alert" hidden></div>
+  <div id="neuesinhalt"></div>
 </section>
 <section id="einkauf" hidden>
   <button id="einkaufzurueck" class="link">Zurück zur Übersicht</button>
@@ -163,7 +185,9 @@ function kasten(titel, punkte, klasse) {
 
 async function ladeStart() {
   try {
-    const [status, fertige] = await Promise.all([api("status"), api("rezepte")]);
+    const [status, fertige, neue] = await Promise.all([api("status"), api("rezepte"), api("eingang")]);
+    const stand = {liest: "Wird gelesen", bereit: "Bitte prüfen", fehler: "Nicht lesbar"};
+    $("eingang").replaceChildren(...(neue.length ? [el("h2", "Eingang"), liste(neue.map(n => ({...n, id: "neu-" + n.id})), n => stand[n.stand])] : []));
     zeige("einrichten", status.fehlt.length &&
       `Noch nicht eingerichtet: ${status.fehlt.join(", ")}. Bitte in den Einstellungen der App eintragen und die App neu starten.`);
     $("fertige").replaceChildren(fertige.length
@@ -181,11 +205,118 @@ $("suche").addEventListener("submit", async ev => {
     t.forEach(r => namen.set(r.id, r.name));
   } catch (e) { $("treffer").replaceChildren(); zeige("startfehler", e.message); }
 });
+async function neuesRezept(daten, b) {
+  const alt = b.textContent;
+  b.disabled = true; b.textContent = "Wird gesendet ...";
+  zeige("neufehler", "");
+  try {
+    const d = await api("eingang", daten);
+    $("neutext").value = "";
+    location.hash = "neu-" + d.id;
+  } catch (e) { zeige("neufehler", e.message); }
+  b.disabled = false; b.textContent = alt;
+}
+$("neu").addEventListener("submit", ev => { ev.preventDefault(); neuesRezept({text: $("neutext").value}, $("neulesen")); });
+$("bildwahl").addEventListener("click", () => $("neubild").click());
+$("neubild").addEventListener("change", async () => {
+  const dateien = [...$("neubild").files];
+  $("neubild").value = "";
+  if (!dateien.length) return;
+  try { neuesRezept({text: $("neutext").value, bilder: await Promise.all(dateien.map(alsJpeg))}, $("bildwahl")); }
+  catch { zeige("neufehler", "Dieses Bild kann der Browser nicht öffnen. Bitte einen Screenshot oder ein Foto als JPEG oder PNG wählen."); }
+});
+async function alsJpeg(datei) {
+  const bild = await createImageBitmap(datei);
+  const m = Math.min(1, 1800 / Math.max(bild.width, bild.height)), c = el("canvas");
+  c.width = Math.round(bild.width * m); c.height = Math.round(bild.height * m);
+  const x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+  x.drawImage(bild, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.88);
+}
+$("neueszurueck").addEventListener("click", () => { location.hash = ""; });
+
+let neuOffen = null;
+async function ladeNeues(id) {
+  clearTimeout(uhr);
+  let d;
+  try { d = await api("eingang/" + id); }
+  catch (e) { if (neuOffen === id) zeige("neuesfehler", e.message); return; }
+  if (neuOffen !== id) return;
+  if (d.tandoor_id !== null) { location.replace("#" + d.tandoor_id); return; }
+  const r = d.rezept;
+  $("neuesname").textContent = r?.name || "Neues Rezept";
+  $("neuesdaten").textContent = r ? [r.portionen && r.portionen + " Portionen", r.arbeitszeit_min && r.arbeitszeit_min + " Min. Arbeit",
+    r.wartezeit_min && r.wartezeit_min + " Min. Warten"].filter(Boolean).join(", ") : "";
+  zeige("neuesfehler", d.laeuft ? "" : d.fehler);
+  zeige("neuesstand", d.laeuft && "Das Rezept wird gelesen. Das dauert meist unter einer Minute, du kannst die Seite verlassen.");
+  if (d.laeuft) {
+    $("neuesinhalt").replaceChildren();
+    uhr = setTimeout(() => ladeNeues(id), 2000);
+    return;
+  }
+  $("neuesinhalt").replaceChildren(...neuesAnsicht(id, d));
+}
+function quellLink(link) {
+  const p = el("p"), a = el("a", "Original öffnen");
+  a.href = link; a.target = "_blank"; a.rel = "noopener noreferrer"; a.style.color = "var(--akzent)";
+  p.append(a); return p;
+}
+function neuesAnsicht(id, d) {
+  const teile = [], r = d.rezept;
+  if (d.link && /^https?:/.test(d.link)) teile.push(quellLink(d.link));
+  if (r) {
+    const urteil = {gut: "Gut für den Thermomix geeignet", teilweise: "Teilweise für den Thermomix geeignet", nicht: "Nicht für den Thermomix geeignet"};
+    teile.push(kasten(urteil[r.eignung], [r.eignung_grund], r.eignung === "nicht" ? "gelb" : "gut"));
+    if (d.warnungen.length) teile.push(kasten("Bitte mit dem Original vergleichen", d.warnungen, "gelb"));
+    const z = el("ul", undefined, "zutaten"), s = el("ol", undefined, "eigen");
+    r.zutaten.forEach(x => z.append(el("li", [[x.menge === null ? "" : String(+x.menge.toFixed(2)).replace(".", ","), x.einheit, x.name].filter(Boolean).join(" "), x.notiz].filter(Boolean).join(", "))));
+    r.schritte.forEach(x => s.append(el("li", x)));
+    teile.push(el("h2", "Zutaten"), z, el("h2", "Zubereitung ohne Thermomix"), s, el("h2", "In Tandoor speichern"),
+      el("p", r.eignung === "nicht" ? "Das Rezept kommt nur nach Tandoor." : "Danach erstellt die App die TM7-Fassung. Die prüfst du, bevor sie nach Cookidoo geht."));
+    const k = el("div", undefined, "knoepfe");
+    k.append(knopf("In Tandoor speichern", "haupt", async b => {
+      b.disabled = true; b.textContent = "Wird gespeichert ..."; zeige("neuesfehler", "");
+      try {
+        const a = await api(`eingang/${id}/speichern`, {});
+        namen.set(a.id, r.name);
+        nachher = `In Tandoor gespeichert. ${a.hinweis ? a.hinweis + " " : ""}`;
+        location.replace("#" + a.id);
+      } catch (e) {
+        zeige("neuesfehler", e.message); $("neuesfehler").scrollIntoView({block: "center"});
+        b.disabled = false; b.textContent = "In Tandoor speichern";
+      }
+    }));
+    teile.push(k);
+  }
+  const feld = el("textarea"), schild = el("label", "Was stimmt nicht?"), k2 = el("div", undefined, "knoepfe");
+  feld.id = "korrektur"; feld.rows = 2; feld.maxLength = 1000; schild.htmlFor = "korrektur";
+  feld.placeholder = "Zum Beispiel: Es sind 4 Portionen";
+  const erneut = async b => {
+    b.disabled = true; zeige("neuesfehler", "");
+    try { await api(`eingang/${id}/korrigieren`, {wunsch: r ? feld.value : ""}); ladeNeues(id); }
+    catch (e) { zeige("neuesfehler", e.message); b.disabled = false; }
+  };
+  if (r) { k2.append(knopf("Korrigieren", "", erneut)); teile.push(el("h2", "Etwas korrigieren"), schild, feld, k2); }
+  else { k2.append(knopf("Noch einmal lesen", "", erneut)); teile.push(k2); }
+  if (d.text) {
+    const q = el("details"); q.append(el("summary", "Gelesener Text"), el("pre", d.text)); teile.push(q);
+  }
+  const weg = el("details");
+  weg.append(el("summary", "Verwerfen"), el("p", "Entfernt den Eintrag aus dem Eingang."), knopf("Eintrag verwerfen", "", async b => {
+    b.disabled = true;
+    try { await api(`eingang/${id}/loeschen`, {}); location.hash = ""; }
+    catch (e) { zeige("neuesfehler", e.message); b.disabled = false; }
+  }));
+  teile.push(weg);
+  return teile;
+}
+let nachher = "";
 const namen = new Map();
 $("anmeldung").addEventListener("click", async () => {
   $("anmeldung").disabled = true;
-  $("anmeldetext").textContent = "Anmeldung läuft ...";
-  try { await api("anmeldung", {}); $("anmeldetext").textContent = "Die Anmeldung bei Cookidoo funktioniert."; }
+  $("anmeldetext").textContent = "Prüfe Tandoor und Cookidoo ...";
+  try { $("anmeldetext").textContent = (await api("anmeldung", {})).text; }
   catch (e) { $("anmeldetext").textContent = e.message; }
   $("anmeldung").disabled = false;
 });
@@ -203,12 +334,12 @@ async function ladeDetail(id) {
   zeige("fehler", d.meldung);
   if (d.laeuft) {
     wartete = true;
-    zeige("stand", "Die KI wandelt das Rezept um. Das kann einige Minuten dauern, du kannst die Seite verlassen.");
+    zeige("stand", nachher + "Die KI wandelt das Rezept um. Das kann einige Minuten dauern, du kannst die Seite verlassen.");
     $("inhalt").replaceChildren();
     uhr = setTimeout(() => ladeDetail(id), 3000);
     return;
   }
-  if (wartete) { zeige("stand", ""); wartete = false; }
+  if (wartete || nachher) { zeige("stand", nachher); wartete = false; nachher = ""; }
   $("inhalt").replaceChildren(...(r ? rezeptAnsicht(id, r) : [
     el("p", "Dieses Rezept ist noch nicht für den TM7 umgewandelt."),
     knopf("Für den TM7 umwandeln", "haupt", b => umwandeln(id, "", b)),
@@ -288,7 +419,8 @@ function sendebereich(id, vorhanden) {
   }
   d.append(el("p", vorhanden
     ? "Das Rezept liegt schon in Cookidoo. Aktualisieren überschreibt die Fassung dort."
-    : "Hast du Mengen, Garzeiten und Temperaturen geprüft? Dann leg das Rezept in Cookidoo an."), k);
+    : "Hast du Mengen, Garzeiten und Temperaturen geprüft? Dann leg das Rezept in Cookidoo an."),
+    el("p", "In Tandoor bleibt das Rezept, wie es ist. Dazu kommt dort ein eigener Schritt „TM7-Fassung“.", "leise"), k);
   k.append(knopf(vorhanden ? "In Cookidoo aktualisieren" : "Geprüft, in Cookidoo anlegen", "haupt", b => senden(false, b)));
   if (vorhanden) k.append(knopf("Als weiteres Rezept anlegen", "", b => senden(true, b)));
   return d;
@@ -424,6 +556,17 @@ $("einkaufsenden").addEventListener("click", async () => {
 function wechsel() {
   clearTimeout(uhr);
   const kaufen = location.hash === "#einkauf";
+  neuOffen = location.hash.startsWith("#neu-") ? location.hash.slice(5) : null;
+  $("neues").hidden = neuOffen === null;
+  if (neuOffen !== null) {
+    offen = null;
+    $("start").hidden = $("detail").hidden = $("einkauf").hidden = true;
+    $("neuesname").textContent = "Neues Rezept"; $("neuesdaten").textContent = "";
+    $("neuesinhalt").replaceChildren(); zeige("neuesstand", ""); zeige("neuesfehler", "");
+    scrollTo(0, 0);
+    $("neuesname").focus({preventScroll: true});
+    return ladeNeues(neuOffen);
+  }
   $("einkauf").hidden = !kaufen;
   if (kaufen) {
     offen = null;
