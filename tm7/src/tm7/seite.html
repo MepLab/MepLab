@@ -4,13 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TM7-Rezepte</title>
+<script>if (window.self !== window.top) document.documentElement.classList.add("eingebettet");</script>
 <style>
 :root{--grund:#f5f6f4;--karte:#fff;--text:#1d2420;--leise:#5d6862;--linie:#dbe0dc;--akzent:#0b6b4a;--auf-akzent:#fff;--geraet:#e3f1ea;--rot:#a5281b;--rot-grund:#fbe9e6;--gelb:#7a5200;--gelb-grund:#fdf2d8}
 @media (prefers-color-scheme:dark){:root{--grund:#131714;--karte:#1d231f;--text:#e8ede9;--leise:#a0aca4;--linie:#343d37;--akzent:#5cc79b;--auf-akzent:#08251a;--geraet:#1f3b2f;--rot:#ff9c8f;--rot-grund:#3d1d19;--gelb:#f3c969;--gelb-grund:#382c10}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--grund);color:var(--text);font:16px/1.5 system-ui,sans-serif}
-main{max-width:760px;margin:0 auto;padding:20px 16px calc(110px + env(safe-area-inset-bottom))}
+/* Home Assistant hält den Rand am unteren Bildschirmrand schon selbst frei. */
+:root{--unten:env(safe-area-inset-bottom)}
+:root.eingebettet{--unten:0px}
+main{max-width:760px;margin:0 auto;padding:20px 16px calc(110px + var(--unten))}
 h1{font-size:1.75rem;line-height:1.2;margin:0 0 4px;overflow-wrap:anywhere}
 h2{font-size:1.05rem;margin:28px 0 8px}
 p{margin:0 0 12px}
@@ -68,7 +72,7 @@ select{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--linie)
 label{display:block;margin-bottom:6px}
 .kopf{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
 .kopf h1{margin:0}
-.reiter{position:fixed;z-index:1;left:0;right:0;bottom:0;display:flex;justify-content:center;background:var(--karte);border-top:1px solid var(--linie);padding:6px 8px calc(8px + env(safe-area-inset-bottom))}
+.reiter{position:fixed;z-index:1;left:0;right:0;bottom:0;display:flex;justify-content:center;background:var(--karte);border-top:1px solid var(--linie);padding:6px 8px calc(8px + var(--unten))}
 .reiter a{flex:1;max-width:220px;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:12px;text-decoration:none;color:var(--leise);font-size:.8125rem;font-weight:500}
 .reiter svg{box-sizing:content-box;width:24px;height:24px;padding:3px 18px;border-radius:16px}
 .reiter a[aria-current]{color:var(--akzent);font-weight:700}
@@ -104,7 +108,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 .hinweis small{display:block}
 .knopf{display:flex;align-items:center;justify-content:center;min-height:48px;padding:8px 16px;border-radius:8px;background:var(--akzent);color:var(--auf-akzent);font-weight:600;text-decoration:none}
 .breit{width:100%;min-height:48px}
-.senden{position:sticky;bottom:calc(66px + env(safe-area-inset-bottom));padding:12px 0;background:var(--grund)}
+.senden{position:sticky;bottom:calc(66px + var(--unten));padding:12px 0;background:var(--grund)}
 @media (min-width:800px){.senden{bottom:0}}
 .wahl{display:flex;gap:8px;margin:0 0 12px}
 .wahl button{flex:1}
@@ -115,7 +119,7 @@ dialog.blatt{width:min(560px,100vw);max-width:100vw;max-height:90vh;margin:auto 
 .blattkopf>div{flex:1;min-width:0}
 .zu{flex:none;align-self:flex-start;width:44px;height:44px;padding:0;border:0;border-radius:22px;background:var(--grund);display:grid;place-items:center}
 .zu svg{width:22px;height:22px}
-.blattinhalt{overflow-y:auto;overscroll-behavior:contain;padding:0 16px calc(20px + env(safe-area-inset-bottom))}
+.blattinhalt{overflow-y:auto;overscroll-behavior:contain;padding:0 16px calc(20px + var(--unten))}
 .blattinhalt .liste{margin:16px -16px;border-radius:0;border-width:1px 0}
 .blattinhalt .zeile{padding:8px 16px}
 .tagwahl label{display:flex;align-items:center;gap:14px;min-height:52px;margin:0;padding:6px 16px;cursor:pointer}

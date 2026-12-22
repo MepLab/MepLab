@@ -1,3 +1,7 @@
+# 0.9.1
+
+- Kein doppelter Abstand mehr unter den Reitern in der Home-Assistant-App auf dem iPhone.
+
 # 0.9.0
 
 - Neuer Aufbau mit den Reitern Woche, Rezepte und Einkauf. Die App startet mit der Woche.
