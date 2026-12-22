@@ -24,11 +24,11 @@ Ein Chat-Abo reicht nicht, ihr braucht einen API-Schlüssel. Abgerechnet wird na
 
 ## Neue Rezepte
 
-Link, Rezepttext oder Screenshots einfügen, das gelesene Rezept mit dem Original vergleichen und in
+Unter **Rezepte > Hinzufügen** Link, Rezepttext oder Screenshots einfügen, das gelesene Rezept mit dem Original vergleichen und in
 Tandoor speichern. Dort steht es so, dass ihr es ohne Thermomix kochen könnt. Die TM7-Fassung prüft
 ihr danach und sendet sie an Cookidoo. In Tandoor kommt sie als eigener letzter Schritt dazu.
 
-Am Handy geht es auch über **Teilen > Home Assistant**. Das Rezept liegt dann im Eingang.
+Am Handy geht es auch über **Teilen > Home Assistant**. Das Rezept steht dann oben unter **Rezepte**.
 
 | Quelle | Was die App lesen kann |
 | --- | --- |
@@ -42,19 +42,16 @@ Bilder verstehen.
 
 ## Wochenplan
 
-1. **Wochenplan öffnen** und eintragen, was im Kühlschrank ist, was ihr euch wünscht und wer mitisst.
-   Ein Kleinkind zählt als halbe Portion. Die Angaben merkt sich die App für den nächsten Plan.
+1. Unter **Woche** auf **Neuer Plan** tippen und eintragen, was im Kühlschrank ist, was ihr euch wünscht
+   und wer mitisst. Ein Kleinkind zählt als halbe Portion. Die Angaben merkt sich die App.
 2. Auswählen, woher die Gerichte kommen: alle Rezepte aus Tandoor oder nur ein Schlagwort, dazu die
    Cookidoo-Merkliste, eine eigene Cookidoo-Liste oder nichts aus Cookidoo.
-3. Der Plan lässt sich jederzeit ändern:
-   - In der **Übersicht** je Tag ein anderes Gericht aus dem Plan wählen, ein Rezept suchen, die KI
-     fragen oder den Tag frei lassen. Die Portionen passen sich an.
-   - Beim Gericht: **KI-Vorschlag statt diesem** oder **Selbst ersetzen** gilt für alle seine Tage.
-     **Früher kochen** und **Später kochen** tauschen die Tage mit dem Nachbargericht.
-4. **Einkaufsliste dazu erstellen** übernimmt alle Gerichte mit den passenden Mengen.
-   Ändert ihr den Plan danach, bietet die Einkaufsliste **Liste anpassen** an. Ist
-   sie schon gesendet, öffnet sie über den Wochenplan neu: Die App ändert dann die Mengen auf der
-   Liste und nennt, was nicht mehr nötig ist.
+3. Der Plan lässt sich jederzeit ändern. Tippt einen Tag an:
+   - **Anderes Rezept wählen** oder **KI etwas vorschlagen lassen**, für alle Tage des Gerichts oder nur
+     für diesen einen.
+   - **Tage ändern** legt fest, an welchen Tagen ihr es esst, oder tauscht es mit dem Nachbargericht.
+   - **Frei lassen**, wenn ihr nicht kocht. Die Portionen passen sich immer an.
+4. Unter **Rezepte** lässt sich jedes Rezept über **Einplanen** auf einen Tag setzen.
 
 Gebt den Familiengerichten in Tandoor ein Schlagwort wie „Familie“, dann wählt die App es von selbst
 vor. Rezepte aus Tandoor rechnet sie auf eure Portionen um. Originale aus Cookidoo haben feste Mengen,
@@ -67,11 +64,14 @@ Ob ein Gericht zum Kleinkind passt und wie voll der Mixtopf wird, schätzt die K
 
 ## Einkaufsliste
 
-1. **Einkaufsliste erstellen** öffnen, Rezepte und Portionen wählen.
+1. **Einkauf** übernimmt die Gerichte aus dem Wochenplan. Weitere Rezepte und die Portionen stehen unter
+   **Rezepte und Portionen**.
 2. Abhaken, was schon da ist. Was in Tandoor als vorrätig markiert ist oder im **Grundvorrat**
    steht, ist schon abgehakt.
 3. Liste wählen und den Rest senden. Die App merkt sich, was sie eingetragen hat. Von Hand geänderte
    Einträge überschreibt sie nicht, sondern ergänzt sie.
+4. Ändert ihr den Plan danach, tippt auf **Liste anpassen** und sendet neu. Die App ändert dann die Mengen
+   auf der Liste und nennt, was nicht mehr nötig ist.
 
 Für Bring richtet ihr einmal die Integration **Bring!** ein: **Einstellungen > Geräte & Dienste >
 Integration hinzufügen**. Wer sich bei Bring mit Apple, Google oder Facebook anmeldet, legt vorher in

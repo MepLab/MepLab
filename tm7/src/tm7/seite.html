@@ -10,8 +10,8 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--grund);color:var(--text);font:16px/1.5 system-ui,sans-serif}
-main{max-width:760px;margin:0 auto;padding:20px 16px 64px}
-h1{font-size:1.5rem;line-height:1.25;margin:0 0 4px;overflow-wrap:anywhere}
+main{max-width:760px;margin:0 auto;padding:20px 16px calc(110px + env(safe-area-inset-bottom))}
+h1{font-size:1.75rem;line-height:1.2;margin:0 0 4px;overflow-wrap:anywhere}
 h2{font-size:1.05rem;margin:28px 0 8px}
 p{margin:0 0 12px}
 .leise{color:var(--leise)}
@@ -38,8 +38,6 @@ form.hoch{display:block;margin:0}
 .bild{flex:none;display:grid;place-items:center;overflow:hidden;background:var(--geraet);color:var(--akzent);font-weight:600;border-radius:8px;width:56px;height:56px}
 .bild img{width:100%;height:100%;object-fit:cover;grid-area:1/1}
 .bild i{grid-area:1/1;font-style:normal}
-.gericht>.bild{width:calc(100% + 32px);height:160px;margin:-16px -16px 12px;border-radius:9px 9px 0 0}
-.gericht>.ohne{display:none}
 .meldung{border-radius:8px;padding:12px 16px;margin:16px 0;overflow-wrap:anywhere}
 .meldung ul{margin:4px 0 0;padding-left:20px}
 .rot{color:var(--rot);background:var(--rot-grund)}
@@ -55,7 +53,8 @@ details{margin-top:24px;border-top:1px solid var(--linie);padding-top:12px}
 summary{cursor:pointer;min-height:32px;font-weight:600}
 pre{white-space:pre-wrap;font:inherit;margin:8px 0}
 select{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--linie);border-radius:8px;background:var(--karte);font:inherit;color:inherit}
-.posten label{display:grid;grid-template-columns:24px 1fr;gap:12px;align-items:center;margin:0;padding:10px 16px;min-height:48px;cursor:pointer}
+.posten .menge{max-width:120px;color:var(--leise);text-align:right}
+.posten label{display:grid;grid-template-columns:24px 1fr minmax(0,auto);gap:12px;align-items:center;margin:0;padding:10px 16px;min-height:48px;cursor:pointer}
 .posten input[type=checkbox]{width:22px;height:22px;min-height:0;margin:0;accent-color:var(--akzent)}
 .posten .da strong{text-decoration:line-through;font-weight:400;color:var(--leise)}
 .posten .leise{font-size:.875rem;display:block}
@@ -66,15 +65,62 @@ select{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--linie)
 .auswahl input{width:76px}
 .reihe{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
 .feld{margin-bottom:12px}
-.gericht{background:var(--karte);border:1px solid var(--linie);border-radius:10px;padding:16px;margin-bottom:12px;overflow-wrap:anywhere}
-.gericht h3{font-size:1.1rem;line-height:1.3;margin:2px 0 4px}
-.gericht p{margin:0 0 8px}
 label{display:block;margin-bottom:6px}
-.woche li{display:grid;grid-template-columns:92px 1fr;gap:4px 12px;align-items:center;padding:8px 12px 8px 16px;margin:0}
-.woche label{margin:0}
-.woche small{grid-column:2;color:var(--leise);font-size:.875rem}
-.woche .heute{background:var(--geraet)}
-.woche .heute label{font-weight:600}
+.kopf{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
+.kopf h1{margin:0}
+.reiter{position:fixed;z-index:1;left:0;right:0;bottom:0;display:flex;justify-content:center;background:var(--karte);border-top:1px solid var(--linie);padding:6px 8px calc(8px + env(safe-area-inset-bottom))}
+.reiter a{flex:1;max-width:220px;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:12px;text-decoration:none;color:var(--leise);font-size:.8125rem;font-weight:500}
+.reiter svg{box-sizing:content-box;width:24px;height:24px;padding:3px 18px;border-radius:16px}
+.reiter a[aria-current]{color:var(--akzent);font-weight:700}
+.reiter a[aria-current] svg{background:var(--geraet)}
+@media (min-width:800px){.reiter{position:sticky;top:0;bottom:auto;border-top:0;border-bottom:1px solid var(--linie);padding:6px 8px}.reiter a{flex-direction:row;gap:0}main{padding-bottom:64px}}
+svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.karte{background:var(--karte);border:1px solid var(--linie);border-radius:16px;overflow:hidden;margin-bottom:16px}
+.held{display:block;width:100%;padding:0;text-align:left}
+.held .bild{display:grid;width:100%;height:200px;border-radius:0;font-size:3rem}
+.held .text{display:block;padding:14px 16px 16px}
+.held .text>*{display:block}
+.held small,.zeile small{color:var(--leise);font-size:.875rem}
+.held .wann{color:var(--akzent);font-weight:600;font-size:.875rem}
+.held strong{font-size:1.35rem;line-height:1.25;overflow-wrap:anywhere}
+.zeile{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:9px 12px;border:0;border-radius:0;background:none;text-align:left}
+.zeile+.zeile{border-top:1px solid var(--linie)}
+.zeile .tag{flex:none;width:44px;font-weight:600;font-size:.875rem;line-height:1.25}
+.zeile .mitte{flex:1;min-width:0;overflow-wrap:anywhere}
+.zeile .mitte>*{display:block;line-height:1.3}
+.zeile svg{flex:none;width:20px;height:20px;color:var(--leise)}
+.zeile .leer{flex:none;width:56px;height:56px;border:1px dashed var(--leise);border-radius:8px}
+.zeile:disabled,.held:disabled{opacity:1}
+.raster{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.raster button{display:flex;flex-direction:column;padding:0;text-align:left;border-radius:16px;overflow:hidden}
+.raster .bild{width:100%;height:110px;border-radius:0;font-size:2rem}
+.raster .text{padding:10px 12px 12px;overflow-wrap:anywhere;line-height:1.3}
+.raster .text>*{display:block}
+.raster small{margin-top:3px;color:var(--leise);font-size:.875rem}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px}
+.chips button{border-radius:22px;font-size:.9375rem;font-weight:600}
+.chips button[aria-pressed=true]{background:var(--geraet);border-color:var(--akzent);color:var(--akzent)}
+.hinweis{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--geraet);border-radius:16px;padding:12px 16px;margin-bottom:12px;overflow-wrap:anywhere}
+.hinweis small{display:block}
+.knopf{display:flex;align-items:center;justify-content:center;min-height:48px;padding:8px 16px;border-radius:8px;background:var(--akzent);color:var(--auf-akzent);font-weight:600;text-decoration:none}
+.breit{width:100%;min-height:48px}
+.senden{position:sticky;bottom:calc(66px + env(safe-area-inset-bottom));padding:12px 0;background:var(--grund)}
+@media (min-width:800px){.senden{bottom:0}}
+.wahl{display:flex;gap:8px;margin:0 0 12px}
+.wahl button{flex:1}
+dialog.blatt{width:min(560px,100vw);max-width:100vw;max-height:90vh;margin:auto auto 0;border-radius:20px 20px 0 0;border-bottom:0;background:var(--karte)}
+@media (min-width:800px){dialog.blatt{margin:auto;border-radius:16px}}
+.blattkopf{flex:none;display:flex;align-items:center;gap:12px;padding:16px}
+.blattkopf .bild{width:72px;height:72px}
+.blattkopf>div{flex:1;min-width:0}
+.zu{flex:none;align-self:flex-start;width:44px;height:44px;padding:0;border:0;border-radius:22px;background:var(--grund);display:grid;place-items:center}
+.zu svg{width:22px;height:22px}
+.blattinhalt{overflow-y:auto;overscroll-behavior:contain;padding:0 16px calc(20px + env(safe-area-inset-bottom))}
+.blattinhalt .liste{margin:16px -16px;border-radius:0;border-width:1px 0}
+.blattinhalt .zeile{padding:8px 16px}
+.tagwahl label{display:flex;align-items:center;gap:14px;min-height:52px;margin:0;padding:6px 16px;cursor:pointer}
+.tagwahl input{flex:none;width:24px;height:24px;min-height:0;margin:0;accent-color:var(--akzent)}
+.tagwahl small{display:block;color:var(--leise)}
 dialog{width:min(560px,calc(100vw - 24px));max-height:min(85vh,720px);border:1px solid var(--linie);border-radius:12px;padding:0;background:var(--grund);color:var(--text);overflow:hidden}
 dialog[open]{display:flex;flex-direction:column}
 .fensterkopf{flex:none;padding:12px 16px 0}
@@ -86,39 +132,31 @@ dialog h2{margin:0;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
+<nav class="reiter" aria-label="Bereiche">
+  <a href="#woche"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Woche</a>
+  <a href="#rezepte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M9 9h6M9 13h6"/></svg>Rezepte</a>
+  <a href="#einkauf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16l-2 10H6z"/><path d="M8 10l3-6M16 10l-3-6"/></svg>Einkauf</a>
+</nav>
 <main>
-<section id="start">
-  <h1>TM7-Rezepte</h1>
-  <p class="leise">Rezepte sammeln, für den TM7 umwandeln, prüfen und an Cookidoo senden.</p>
-  <div id="einrichten" class="meldung gelb" hidden></div>
-  <h2>Neues Rezept</h2>
-  <form id="neu" class="hoch">
-    <label for="neutext">Link oder Rezepttext einfügen</label>
-    <textarea id="neutext" rows="2" maxlength="40000" placeholder="https://www.chefkoch.de/rezepte/..."></textarea>
-    <div class="knoepfe"><button class="haupt" id="neulesen">Rezept lesen</button>
-      <button type="button" id="bildwahl">Screenshot wählen</button></div>
-    <input id="neubild" type="file" accept="image/*" multiple hidden>
-  </form>
-  <div id="neufehler" class="meldung rot" role="alert" hidden></div>
-  <div id="eingang"></div>
-  <h2>Wochenplan</h2>
-  <div id="heute"></div>
-  <div class="knoepfe"><button id="zumplan">Wochenplan öffnen</button></div>
-  <h2>Aus Tandoor</h2>
-  <form id="suche" role="search">
-    <input id="suchtext" type="search" aria-label="Rezept in Tandoor suchen" placeholder="Rezept in Tandoor suchen">
-    <button class="haupt">Suchen</button>
-  </form>
+<div id="einrichten" class="meldung gelb" hidden></div>
+<section id="woche" hidden>
+  <div class="kopf"><h1 id="planname" tabindex="-1">Diese Woche</h1><button type="button" id="planneu">Neuer Plan</button></div>
+  <div id="planstand" class="meldung gut" role="status" hidden></div>
+  <div id="planfehler" class="meldung rot" role="alert" hidden></div>
+  <div id="planinhalt"></div>
+</section>
+<section id="rezepte" hidden>
+  <div class="kopf"><h1 id="rezeptename" tabindex="-1">Rezepte</h1><button type="button" id="hinzufuegen" class="haupt">Hinzufügen</button></div>
   <div id="startfehler" class="meldung rot" role="alert" hidden></div>
+  <div id="eingang"></div>
+  <input id="suchtext" type="search" aria-label="Rezept suchen" placeholder="Rezept suchen">
+  <div id="filter" class="chips" role="group" aria-label="Rezepte filtern"></div>
   <div id="treffer"></div>
-  <div class="knoepfe"><button id="zumeinkauf">Einkaufsliste erstellen</button></div>
-  <h2>Umgewandelte Rezepte</h2>
-  <div id="fertige"></div>
   <div class="knoepfe"><button id="anmeldung" class="link">Zugänge testen</button></div>
   <p id="anmeldetext" role="status"></p>
 </section>
 <section id="detail" hidden>
-  <button id="zurueck" class="link">Zurück zur Übersicht</button>
+  <button id="zurueck" class="link">Zurück zu den Rezepten</button>
   <h1 id="name" tabindex="-1"></h1>
   <p id="eckdaten" class="leise"></p>
   <div id="stand" class="meldung gut" role="status" hidden></div>
@@ -126,21 +164,67 @@ dialog h2{margin:0;overflow-wrap:anywhere}
   <div id="inhalt"></div>
 </section>
 <section id="neues" hidden>
-  <button id="neueszurueck" class="link">Zurück zur Übersicht</button>
+  <button id="neueszurueck" class="link">Zurück zu den Rezepten</button>
   <h1 id="neuesname" tabindex="-1"></h1>
   <p id="neuesdaten" class="leise"></p>
   <div id="neuesstand" class="meldung gut" role="status" hidden></div>
   <div id="neuesfehler" class="meldung rot" role="alert" hidden></div>
   <div id="neuesinhalt"></div>
 </section>
-<section id="wochenplan" hidden>
-  <button id="planzurueck" class="link">Zurück zur Übersicht</button>
-  <h1 id="planname" tabindex="-1">Wochenplan</h1>
-  <p class="leise">Einmal kochen, mehrere Tage essen. Die Gerichte kommen aus Tandoor und eurer Cookidoo-Merkliste.</p>
-  <div id="planstand" class="meldung gut" role="status" hidden></div>
-  <div id="planfehler" class="meldung rot" role="alert" hidden></div>
-  <div id="planinhalt"></div>
-  <details id="planneu"><summary>Neuen Plan erstellen</summary>
+<section id="einkauf" hidden>
+  <div class="kopf"><h1 id="einkaufname" tabindex="-1">Einkauf</h1></div>
+  <p id="einkaufworum" class="leise"></p>
+  <div id="einkaufstand" class="meldung gut" role="status" hidden></div>
+  <div id="einkauffehler" class="meldung rot" role="alert" hidden></div>
+  <div id="planneuer" class="meldung gelb" hidden>
+    <p>Der Wochenplan hat sich geändert. Diese Liste gehört noch zum alten Stand.</p>
+    <button type="button" id="plananpassen">Liste anpassen</button>
+  </div>
+  <div id="plandazu" class="knoepfe" hidden><button type="button">Gerichte aus dem Wochenplan dazunehmen</button></div>
+  <details id="hinzu"><summary>Rezepte und Portionen</summary>
+    <div id="auswahl"></div>
+    <form id="einkaufsuche" role="search">
+      <input id="einkaufsuchtext" type="search" aria-label="Weiteres Rezept suchen" placeholder="Weiteres Rezept suchen">
+      <button>Suchen</button>
+    </form>
+    <div id="einkauftreffer"></div>
+  </details>
+  <div id="einkaufinhalt" hidden>
+    <div id="einkaufwarnung"></div>
+    <div id="posten"></div>
+    <div id="unnoetig"></div>
+    <details><summary>Grundvorrat bearbeiten</summary>
+      <label for="vorrat">Immer als vorhanden abgehakt, mit Komma getrennt:</label>
+      <textarea id="vorrat" rows="3" maxlength="5000"></textarea>
+      <div class="knoepfe"><button id="vorratspeichern">Grundvorrat speichern</button></div>
+    </details>
+    <div id="bringhinweis" class="meldung gelb" hidden>Bring ist in Home Assistant noch nicht eingerichtet. Füg es unter Einstellungen > Geräte &amp; Dienste > Integration hinzufügen > Bring! hinzu und öffne diese Seite neu.</div>
+    <div class="feld" style="margin-top:20px"><label for="ziel">Einkaufsliste</label><select id="ziel"></select></div>
+    <div class="senden"><button id="einkaufsenden" class="haupt breit"></button></div>
+  </div>
+</section>
+<dialog id="blatt" class="blatt" aria-labelledby="blattname">
+  <div class="blattkopf"><span id="blattbild"></span><div><h2 id="blattname" tabindex="-1"></h2><span id="blattdaten" class="leise"></span></div><button type="button" class="zu" data-zu aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="blattinhalt" class="blattinhalt"></div>
+</dialog>
+<dialog id="neuwahl" class="blatt" aria-labelledby="neuwahltitel">
+  <div class="blattkopf"><div><h2 id="neuwahltitel">Rezept hinzufügen</h2></div><button type="button" class="zu" data-zu aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="blattinhalt">
+  <form id="neu" class="hoch">
+    <label for="neutext">Link oder Rezepttext einfügen</label>
+    <textarea id="neutext" rows="4" maxlength="40000" placeholder="https://www.chefkoch.de/rezepte/..."></textarea>
+    <div class="knoepfe"><button class="haupt" id="neulesen">Rezept lesen</button>
+      <button type="button" id="bildwahl">Screenshot wählen</button></div>
+    <input id="neubild" type="file" accept="image/*" multiple hidden>
+  </form>
+  <div id="neufehler" class="meldung rot" role="alert" hidden></div>
+  </div>
+</dialog>
+<dialog id="planfenster" class="blatt" aria-labelledby="planfenstertitel">
+  <div class="blattkopf"><div><h2 id="planfenstertitel">Neuer Plan</h2><span class="leise">Einmal kochen, mehrere Tage essen.</span></div><button type="button" class="zu" data-zu aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="blattinhalt">
+    <p id="planersetzt" class="leise" hidden>Der bisherige Plan wird ersetzt.</p>
+    <div id="planformfehler" class="meldung rot" role="alert" hidden></div>
     <form id="planform" class="hoch">
       <div class="feld"><label for="p-vorhanden">Was ist im Kühlschrank oder gerade reichlich da?</label>
         <textarea id="p-vorhanden" rows="2" maxlength="2000" placeholder="Zum Beispiel: Möhren, halber Weißkohl, Hackfleisch"></textarea></div>
@@ -155,61 +239,24 @@ dialog h2{margin:0;overflow-wrap:anywhere}
       </div>
       <div class="feld"><label for="p-schlagwort">Rezepte aus Tandoor</label><select id="p-schlagwort"><option value="">Alle Rezepte</option></select></div>
       <div class="feld"><label for="p-cookidoo">Rezepte aus Cookidoo</label><select id="p-cookidoo"><option value="merkliste">Merkliste</option><option value="">Keine</option></select></div>
-      <button id="planerstellen" class="haupt">Wochenplan erstellen</button>
+      <button id="planerstellen" class="haupt breit">Wochenplan erstellen</button>
     </form>
-  </details>
-  <dialog id="planwahl" aria-labelledby="planwahltitel">
-    <div class="fensterkopf">
-      <div><h2 id="planwahltitel"></h2><button type="button" id="planwahlzu">Schließen</button></div>
-      <form id="plansuche" role="search">
-        <input id="plansuchtext" type="search" aria-label="Rezept suchen" placeholder="Rezept suchen">
-        <button>Suchen</button>
-      </form>
-    </div>
-    <div class="fensterinhalt">
-      <p class="leise">Aus Tandoor und den Cookidoo-Rezepten, die die App schon kennt.</p>
-      <div id="planwahlfehler" class="meldung rot" role="alert" hidden></div>
-      <div id="plantreffer"></div>
-    </div>
-  </dialog>
-</section>
-<section id="einkauf" hidden>
-  <button id="einkaufzurueck" class="link">Zurück zur Übersicht</button>
-  <h1 id="einkaufname" tabindex="-1">Einkaufsliste</h1>
-  <p class="leise">Rezepte wählen, abhaken, was ihr schon habt, und den Rest an eure Liste senden.</p>
-  <div id="einkaufstand" class="meldung gut" role="status" hidden></div>
-  <div id="einkauffehler" class="meldung rot" role="alert" hidden></div>
-  <div id="planneuer" class="meldung gelb" hidden>
-    <p>Der Wochenplan hat sich geändert. Diese Liste gehört noch zum alten Stand.</p>
-    <button type="button" id="plananpassen">Liste anpassen</button>
   </div>
-  <h2>1. Rezepte</h2>
-  <div id="auswahl"></div>
-  <details id="hinzu"><summary>Rezept hinzufügen</summary>
-    <form id="einkaufsuche" role="search">
-      <input id="einkaufsuchtext" type="search" aria-label="Rezept in Tandoor suchen" placeholder="Rezept in Tandoor suchen">
+</dialog>
+<dialog id="planwahl" aria-labelledby="planwahltitel">
+  <div class="fensterkopf">
+    <div><h2 id="planwahltitel"></h2><button type="button" id="planwahlzu">Schließen</button></div>
+    <form id="plansuche" role="search">
+      <input id="plansuchtext" type="search" aria-label="Rezept suchen" placeholder="Rezept suchen">
       <button>Suchen</button>
     </form>
-    <div id="einkauftreffer"></div>
-  </details>
-  <div id="einkaufinhalt" hidden>
-    <h2>2. Was habt ihr schon?</h2>
-    <p class="leise">Hak ab, was da ist. Nur der Rest kommt auf die Liste.</p>
-    <div id="einkaufwarnung"></div>
-    <ul id="posten" class="liste posten"></ul>
-    <details><summary>Grundvorrat bearbeiten</summary>
-      <label for="vorrat">Immer als vorhanden abgehakt, mit Komma getrennt:</label>
-      <textarea id="vorrat" rows="3" maxlength="5000"></textarea>
-      <div class="knoepfe"><button id="vorratspeichern">Grundvorrat speichern</button></div>
-    </details>
-    <div id="unnoetig"></div>
-    <h2>3. An die Liste senden</h2>
-    <div id="bringhinweis" class="meldung gelb" hidden>Bring ist in Home Assistant noch nicht eingerichtet. Füg es unter Einstellungen > Geräte &amp; Dienste > Integration hinzufügen > Bring! hinzu und öffne diese Seite neu.</div>
-    <label for="ziel">Liste</label>
-    <select id="ziel"></select>
-    <div class="knoepfe"><button id="einkaufsenden" class="haupt"></button></div>
   </div>
-</section>
+  <div class="fensterinhalt">
+    <p class="leise">Aus Tandoor und den Cookidoo-Rezepten, die die App schon kennt.</p>
+    <div id="planwahlfehler" class="meldung rot" role="alert" hidden></div>
+    <div id="plantreffer"></div>
+  </div>
+</dialog>
 </main>
 <script>
 "use strict";
@@ -237,6 +284,16 @@ function bild(id, name) {
   i.addEventListener("error", () => { i.remove(); b.classList.add("ohne"); });
   b.append(el("i", name.trim().charAt(0).toUpperCase()), i);
   return b;
+}
+function pfeil() {
+  const h = el("span");
+  h.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  return h.firstChild;
+}
+function zeile(titel, klein, aktion, vorne = []) {
+  const b = knopf("", "zeile", aktion), m = el("span", undefined, "mitte");
+  m.append(el("strong", titel)); if (klein) m.append(el("small", klein));
+  b.append(...vorne, m, pfeil()); return b;
 }
 function zeige(id, text) { $(id).textContent = text || ""; $(id).hidden = !text; }
 
@@ -267,43 +324,62 @@ function kasten(titel, punkte, klasse) {
   return d;
 }
 
-async function ladeHeute() {
+async function ladeStatus() {
   try {
-    const tage = (await api("plan")).plan?.uebersicht || [], heute = tage.find(t => t.datum === alsDatum(new Date()));
-    const naechster = tage.find(t => t.datum > alsDatum(new Date()) && t.gericht);
-    const zeilen = [];
-    if (heute) zeilen.push(["Heute", heute]);
-    if (naechster) zeilen.push([tagText(naechster.datum, 0), naechster]);
-    $("heute").replaceChildren(...zeilen.map(([tag, t]) => {
-      const p = el("p", tag + ": ");
-      p.append(el("strong", t.gericht || "Nichts geplant"), t.gericht ? (t.kochen ? " (kochen)" : " (vorgekocht)") : "");
-      return p;
-    }));
-  } catch { $("heute").replaceChildren(); }
-}
-async function ladeStart() {
-  ladeHeute();
-  try {
-    const [status, fertige, neue] = await Promise.all([api("status"), api("rezepte"), api("eingang")]);
-    const stand = {liest: "Wird gelesen", bereit: "Bitte prüfen", fehler: "Nicht lesbar"};
-    $("eingang").replaceChildren(...(neue.length ? [el("h2", "Eingang"), liste(neue.map(n => ({...n, id: "neu-" + n.id})), n => stand[n.stand])] : []));
+    const status = await api("status");
     zeige("einrichten", status.fehlt.length &&
       `Noch nicht eingerichtet: ${status.fehlt.join(", ")}. Bitte in den Einstellungen der App eintragen und die App neu starten.`);
-    $("fertige").replaceChildren(fertige.length
-      ? liste(fertige, r => r.fehler ? "Fehler prüfen" : r.cookidoo ? "In Cookidoo" : "Bereit zum Prüfen")
-      : el("p", "Noch keine. Such oben ein Rezept und wandle es um.", "leise"));
+  } catch { /* Die Seite darunter meldet, dass die App nicht antwortet. */ }
+}
+const FILTER = ["Alle", "Tandoor", "Cookidoo", "TM7"];
+let filter = "Alle", sammlung = [], fertige = [], suchrunde = 0, tippuhr = null;
+$("filter").append(...FILTER.map(f => knopf(f, "", () => { filter = f; zeigeSammlung(); })));
+function zeigeSammlung() {
+  $("filter").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.textContent === filter));
+  const suche = $("suchtext").value.trim().toLowerCase(), tm7 = new Map(fertige.map(r => [r.id, r]));
+  const alle = filter === "TM7"
+    ? fertige.filter(r => r.name.toLowerCase().includes(suche)).map(r => ({...r, quelle: "Tandoor"}))
+    : sammlung.filter(r => filter === "Alle" || r.quelle === filter);
+  const raster = el("div", undefined, "raster");
+  raster.append(...alle.map(r => {
+    const f = tm7.get(r.id), b = knopf("", "", () => {
+      namen.set(r.id, r.name);
+      if (r.quelle === "Cookidoo") zeigeCookidoo(r); else location.hash = r.id;
+    });
+    const t = el("span", undefined, "text");
+    t.append(el("strong", r.name), el("small", !f ? r.quelle : f.fehler ? "TM7-Fassung: Fehler prüfen" : f.cookidoo ? "TM7-Fassung in Cookidoo" : "TM7-Fassung prüfen"));
+    b.append(bild(r.id, r.name), t); return b;
+  }));
+  const teile = [alle.length ? raster : el("p", filter === "TM7" && !suche ? "Noch keine. Öffne ein Rezept aus Tandoor und wandle es um." : "Nichts gefunden.", "leise")];
+  // Tandoor liefert höchstens 50 Rezepte je Suche.
+  if (!suche && sammlung.filter(r => r.quelle === "Tandoor").length >= 50) teile.push(el("p", "Weitere Rezepte findest du über die Suche.", "leise"));
+  $("treffer").replaceChildren(...teile);
+}
+async function ladeSammlung() {
+  const meine = ++suchrunde;
+  if (!sammlung.length) $("treffer").replaceChildren(el("p", "Rezepte werden geladen ...", "leise"));
+  try {
+    const neu = await api("plan/rezepte?text=" + encodeURIComponent($("suchtext").value));
+    if (meine !== suchrunde) return;
+    sammlung = neu; zeige("startfehler", ""); zeigeSammlung();
+  } catch (e) { if (meine === suchrunde) { $("treffer").replaceChildren(); zeige("startfehler", e.message); } }
+}
+async function ladeRezepte() {
+  const stand = {liest: "Wird gelesen", bereit: "Bitte prüfen", fehler: "Nicht lesbar"};
+  ladeSammlung();
+  try {
+    const [f, neue] = await Promise.all([api("rezepte"), api("eingang")]);
+    fertige = f;
+    $("eingang").replaceChildren(...neue.map(n => {
+      const d = el("div", undefined, "hinweis"), t = el("span");
+      t.append(el("strong", n.name), el("small", stand[n.stand]));
+      d.append(t, knopf("Ansehen", "", () => { location.hash = "neu-" + n.id; })); return d;
+    }));
+    if (sammlung.length) zeigeSammlung();
   } catch (e) { zeige("startfehler", e.message); }
 }
-$("suche").addEventListener("submit", async ev => {
-  ev.preventDefault();
-  zeige("startfehler", "");
-  $("treffer").replaceChildren(el("p", "Suche in Tandoor ...", "leise"));
-  try {
-    const t = await api("suche?text=" + encodeURIComponent($("suchtext").value));
-    $("treffer").replaceChildren(t.length ? liste(t, () => "Öffnen") : el("p", "Nichts gefunden.", "leise"));
-    t.forEach(r => namen.set(r.id, r.name));
-  } catch (e) { $("treffer").replaceChildren(); zeige("startfehler", e.message); }
-});
+$("suchtext").addEventListener("input", () => { clearTimeout(tippuhr); tippuhr = setTimeout(ladeSammlung, 300); });
+$("hinzufuegen").addEventListener("click", () => { zeige("neufehler", ""); $("neuwahl").showModal(); });
 async function neuesRezept(daten, b) {
   const alt = b.textContent;
   b.disabled = true; b.textContent = "Wird gesendet ...";
@@ -333,7 +409,7 @@ async function alsJpeg(datei) {
   x.drawImage(bild, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", 0.88);
 }
-$("neueszurueck").addEventListener("click", () => { location.hash = ""; });
+$("neueszurueck").addEventListener("click", () => { location.hash = "rezepte"; });
 
 let neuOffen = null;
 async function ladeNeues(id) {
@@ -404,7 +480,7 @@ function neuesAnsicht(id, d) {
   const weg = el("details");
   weg.append(el("summary", "Verwerfen"), el("p", "Entfernt den Eintrag aus dem Eingang."), knopf("Eintrag verwerfen", "", async b => {
     b.disabled = true;
-    try { await api(`eingang/${id}/loeschen`, {}); location.hash = ""; }
+    try { await api(`eingang/${id}/loeschen`, {}); location.hash = "rezepte"; }
     catch (e) { zeige("neuesfehler", e.message); b.disabled = false; }
   }));
   teile.push(weg);
@@ -419,7 +495,7 @@ $("anmeldung").addEventListener("click", async () => {
   catch (e) { $("anmeldetext").textContent = e.message; }
   $("anmeldung").disabled = false;
 });
-$("zurueck").addEventListener("click", () => { location.hash = ""; });
+$("zurueck").addEventListener("click", () => { location.hash = "rezepte"; });
 
 async function ladeDetail(id) {
   clearTimeout(uhr);
@@ -472,7 +548,8 @@ function rezeptAnsicht(id, r) {
 
   const kauf = el("div", undefined, "knoepfe");
   kauf.append(knopf("Zutaten einkaufen", "", () => { nimmRezept(id, r.name); location.hash = "einkauf"; }));
-  teile.push(el("h2", "Einkaufen"), kauf);
+  kauf.append(knopf("Einplanen", "", () => planeEin(id, r.name)));
+  teile.push(el("h2", "Einkaufen und einplanen"), kauf);
 
   teile.push(el("h2", "Etwas ändern"));
   const feld = el("textarea"), schild = el("label", "Was soll die KI anders machen?");
@@ -492,7 +569,7 @@ function rezeptAnsicht(id, r) {
     el("p", "Tandoor und Cookidoo bleiben unverändert."),
     knopf("Umwandlung entfernen", "", async b => {
       b.disabled = true;
-      try { await api(`rezepte/${id}/loeschen`, {}); location.hash = ""; }
+      try { await api(`rezepte/${id}/loeschen`, {}); location.hash = "rezepte"; }
       catch (e) { zeige("fehler", e.message); b.disabled = false; }
     }));
   teile.push(original, weg);
@@ -528,10 +605,23 @@ function sendebereich(id, vorhanden) {
   return d;
 }
 // Wochenplan
-let planOffen = false, planGefuellt = false;
+let planOffen = false, planGefuellt = false, planJetzt = null, blatt = null;
 function tagText(beginn, plus) {
   const [j, m, t] = beginn.split("-").map(Number);
   return new Date(j, m - 1, t + plus).toLocaleDateString("de-DE", {weekday: "short", day: "numeric", month: "numeric"});
+}
+function tagKurz(datum) {
+  const [j, m, t] = datum.split("-").map(Number);
+  return new Date(j, m - 1, t).toLocaleDateString("de-DE", {weekday: "short"}).replace(".", "") + ` ${t}.`;
+}
+const klein = t => /^(Heute|Morgen)$/.test(t) ? t.toLowerCase() : t;
+function aufzaehlung(tage) {
+  const t = tage.map((x, i) => i ? klein(x) : x);
+  return t.length > 1 ? t.slice(0, -1).join(", ") + " und " + t.at(-1) : t.join("");
+}
+function tagName(datum) {
+  const heute = new Date(), morgen = new Date(); morgen.setDate(morgen.getDate() + 1);
+  return datum === alsDatum(heute) ? "Heute" : datum === alsDatum(morgen) ? "Morgen" : tagText(datum, 0);
 }
 function alsDatum(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 async function fuellePlanform(v) {
@@ -558,20 +648,26 @@ async function ladePlan() {
   try { d = await api("plan"); }
   catch (e) { if (planOffen) zeige("planfehler", e.message); return; }
   if (!planOffen) return;
-  if (!planGefuellt) { fuellePlanform(d.plan?.vorgaben); $("planneu").open = !d.plan; }
+  planJetzt = d.plan;
+  if (!planGefuellt) fuellePlanform(d.plan?.vorgaben);
   zeige("planfehler", d.fehler);
   zeige("planstand", d.laeuft && "Die KI sucht passende Gerichte aus. Das dauert meist unter einer Minute, du kannst die Seite verlassen.");
-  $("planerstellen").disabled = d.laeuft;
-  $("planinhalt").replaceChildren(...(d.plan ? planAnsicht(d.plan, d.laeuft) : []));
+  $("planerstellen").disabled = $("planneu").disabled = d.laeuft;
+  $("planersetzt").hidden = !d.plan;
+  $("planneu").hidden = !d.plan && !d.laeuft;
+  $("planinhalt").replaceChildren(...(d.plan ? planAnsicht(d.plan, d.laeuft) : d.laeuft ? [] : [
+    el("p", "Noch kein Wochenplan. Die KI schlägt euch Gerichte aus Tandoor und Cookidoo vor, passend zu dem, was ihr da habt."),
+    knopf("Plan erstellen", "haupt breit", () => $("planneu").click())]));
+  if (d.laeuft || !d.plan) $("blatt").close(); else if ($("blatt").open && blatt) zeigeBlatt();
   if (d.laeuft) uhr = setTimeout(ladePlan, 2000);
 }
 async function aenderePlan(pfad, daten) {
   zeige("planfehler", "");
-  $("planinhalt").querySelectorAll("button,select").forEach(x => { x.disabled = true; });
+  document.querySelectorAll("#planinhalt button, #blattinhalt button, #blattinhalt input").forEach(x => { x.disabled = true; });
   let fehler = "";
   try { await api("plan/" + pfad, daten); } catch (e) { fehler = e.message; }
   await ladePlan();
-  if (fehler) { zeige("planfehler", fehler); $("planfehler").scrollIntoView({block: "center"}); }
+  if (fehler) { $("blatt").close(); zeige("planfehler", fehler); $("planfehler").scrollIntoView({block: "center"}); }
 }
 let wahlZiel = null, planrunde = 0;
 function waehleSelbst(titel, ziel) {
@@ -588,7 +684,7 @@ async function suchePlanrezept() {
     if (meine !== planrunde) return;
     const ul = el("ul", undefined, "liste");
     for (const r of t) {
-      const li = el("li"), b = knopf("", "mitbild", () => { $("planwahl").close(); aenderePlan("tauschen", {...wahlZiel, neu: r.id}); });
+      const li = el("li"), b = knopf("", "mitbild", () => { $("planwahl").close(); $("blatt").close(); aenderePlan("tauschen", {...wahlZiel, neu: r.id}); });
       b.append(bild(r.id, r.name), el("span", r.name, "titel"), el("span", r.quelle)); li.append(b); ul.append(li);
     }
     $("plantreffer").replaceChildren(t.length ? ul : el("p", "Nichts gefunden.", "leise"));
@@ -596,6 +692,7 @@ async function suchePlanrezept() {
 }
 $("plansuche").addEventListener("submit", ev => { ev.preventDefault(); suchePlanrezept(); });
 $("planwahlzu").addEventListener("click", () => $("planwahl").close());
+document.querySelectorAll("[data-zu]").forEach(b => b.addEventListener("click", () => b.closest("dialog").close()));
 // Ein Klick neben das Fenster trifft den dialog selbst, ein Klick hinein eines seiner Kinder.
 // Gezählt wird, wo die Maus gedrückt wurde, damit Markieren im Suchfeld das Fenster nicht schließt.
 document.querySelectorAll("dialog").forEach(d => {
@@ -603,111 +700,190 @@ document.querySelectorAll("dialog").forEach(d => {
   d.addEventListener("pointerdown", ev => { daneben = ev.target === d; });
   d.addEventListener("click", ev => { if (daneben && ev.target === d) d.close(); });
 });
-function wochenliste(p, laeuft) {
-  const ul = el("ul", undefined, "liste woche"), heute = alsDatum(new Date());
-  p.uebersicht.forEach((t, tag) => {
-    const name = tagText(t.datum, 0), li = el("li", undefined, t.datum === heute ? "heute" : ""), l = el("label", name), w = el("select");
-    w.id = "tag-" + tag; l.htmlFor = w.id;
-    const nimm = (wert, text) => { const o = el("option", text); o.value = wert; w.append(o); };
-    p.gerichte.forEach(g => nimm("g" + g.id, g.name));
-    nimm("frei", "Frei"); nimm("selbst", "Anderes Rezept wählen ..."); nimm("ki", "KI etwas vorschlagen lassen");
-    const jetzt = t.id === null ? "frei" : "g" + t.id;
-    w.value = jetzt; w.disabled = laeuft;
-    w.addEventListener("change", () => {
-      const neu = w.value;
-      if (neu === "selbst") { w.value = jetzt; waehleSelbst("Gericht für " + name, {tag}); }
-      else if (neu === "ki") aenderePlan("tauschen", {tag});
-      else aenderePlan("tag", {tag, id: neu === "frei" ? null : p.gerichte.find(g => "g" + g.id === neu).id});
-    });
-    li.append(l, w);
-    if (t.id !== null) li.append(el("small", t.kochen ? "Kochen" : "Vorgekocht"));
-    ul.append(li);
-  });
-  return ul;
-}
+const portionenText = n => `${kommazahl(n)} ${n === 1 ? "Portion" : "Portionen"}`;
 function planAnsicht(p, laeuft) {
-  const teile = [], v = p.vorgaben, geplant = p.gerichte.filter(g => g.tage.length);
+  const teile = [], heute = alsDatum(new Date()), gericht = id => p.gerichte.find(g => g.id === id);
   if (p.hinweis) teile.push(kasten("Hinweis", [p.hinweis], "gelb"));
-  teile.push(el("h2", "Übersicht"), wochenliste(p, laeuft), el("h2", "Gerichte"));
-  p.gerichte.forEach((g, i) => {
-    const d = el("div", undefined, "gericht"), k = el("div", undefined, "knoepfe");
-    if (!g.tage.length) {
-      d.append(el("span", "Ohne Tag", "leise"), el("h3", g.name), el("p", "Wähl das Gericht oben bei einem Tag aus oder nimm es aus dem Plan.", "leise"));
-      k.append(knopf("Aus dem Plan nehmen", "", () => aenderePlan("entfernen", {id: g.id})));
-      if (laeuft) k.querySelectorAll("button").forEach(b => { b.disabled = true; });
-      d.append(k); teile.push(d); return;
-    }
-    const tage = g.tage.map(t => tagText(v.beginn, t));
-    d.append(bild(g.id, g.name), el("span", tage.join(" und "), "leise"), el("h3", g.name),
-      el("p", [`${kommazahl(g.portionen)} ${g.portionen === 1 ? "Portion" : "Portionen"} kochen`, g.minuten && `laut Rezept ${g.minuten} Min.`].filter(Boolean).join(", ")));
-    if (g.grund) d.append(el("p", g.grund));
-    if (g.zweiter_tag) d.append(el("p", "Am nächsten Tag: " + g.zweiter_tag, "leise"));
-    if (g.kleinkind) d.append(el("p", "Fürs Kleinkind: " + g.kleinkind));
-    if (g.hinweise.length) d.append(kasten("Zur Menge", g.hinweise, "gelb"));
+  const kommende = p.uebersicht.map((t, tag) => ({...t, tag})).filter(t => t.datum >= heute);
+  // Groß steht das Gericht von heute oder, wenn heute nichts geplant ist, das nächste.
+  const held = kommende.find(t => t.id !== null);
+  if (!kommende.length) teile.push(el("p", "Dieser Plan ist zu Ende. Zeit für einen neuen."));
+  if (held) {
+    const g = gericht(held.id), b = knopf("", "karte held", () => oeffneBlatt(held.tag, g.id)), t = el("span", undefined, "text");
+    t.append(el("span", `${tagName(held.datum)} ${held.kochen ? "kochen" : "aufwärmen"}${held.kochen && g.tage.length > 1 ? `, reicht für ${g.tage.length} Tage` : ""}`, "wann"),
+      el("strong", g.name), el("small", [portionenText(g.portionen), g.minuten && g.minuten + " Min."].filter(Boolean).join(", ")));
+    b.append(bild(g.id, g.name), t); teile.push(b);
+  }
+  const rest = kommende.filter(t => t !== held);
+  if (rest.length) {
+    const k = el("div", undefined, "karte");
+    k.append(...rest.map(t => zeile(t.gericht || "Frei", t.id === null ? "Gericht wählen" : t.kochen ? "Kochen" : "Aufwärmen", () => oeffneBlatt(t.tag, t.id),
+      [el("span", tagKurz(t.datum), "tag"), t.id === null ? el("span", undefined, "leer") : bild(t.id, t.gericht)])));
+    teile.push(k);
+  }
+  const ohne = p.gerichte.filter(g => !g.tage.length);
+  if (ohne.length) {
+    const k = el("div", undefined, "karte");
+    k.append(...ohne.map(g => zeile(g.name, "Tag wählen oder entfernen", () => oeffneBlatt(null, g.id), [bild(g.id, g.name)])));
+    teile.push(el("h2", "Ohne Tag"), k);
+  }
+  if (laeuft) teile.forEach(t => { if (t.matches("button")) t.disabled = true; t.querySelectorAll("button").forEach(b => { b.disabled = true; }); });
+  return teile;
+}
+// Das Blatt sammelt alles, was sich an einem Tag und seinem Gericht ändern lässt.
+function oeffneBlatt(tag, id) {
+  blatt = {tag, id, ganz: true, tage: false};
+  zeigeBlatt(); $("blatt").showModal(); $("blattinhalt").scrollTop = 0;
+}
+function blattKopf(id, name, klein) {
+  $("blattname").textContent = name; $("blattdaten").textContent = klein;
+  $("blattbild").replaceChildren(...(id === null ? [] : [bild(id, name)]));
+}
+function aktionen(...zeilen) { const d = el("div", undefined, "liste"); d.append(...zeilen); return d; }
+function zeigeBlatt() {
+  const p = planJetzt, {tag} = blatt;
+  // Nach einer Änderung kann am selben Tag ein anderes Gericht stehen.
+  if (tag !== null && !blatt.tage) blatt.id = p.uebersicht[tag]?.id ?? null;
+  const g = p.gerichte.find(x => x.id === blatt.id), tagname = tag === null ? "" : tagName(p.uebersicht[tag].datum);
+  if (!g) {
+    if (tag === null || blatt.tage) { $("blatt").close(); return; }
+    blattKopf(null, tagname, "Noch nichts geplant");
+    $("blattinhalt").replaceChildren(aktionen(
+      zeile("Rezept wählen", "Mit Bildern aus Tandoor und Cookidoo", () => waehleSelbst("Gericht für " + tagname, {tag})),
+      zeile("KI etwas vorschlagen lassen", "Passend zu euren Vorräten", () => aenderePlan("tauschen", {tag})),
+      ...p.gerichte.map(x => zeile(x.name, "Steht schon im Plan, wird dann mehr gekocht", () => aenderePlan("tag", {tag, id: x.id}), [bild(x.id, x.name)]))));
+    return;
+  }
+  const tage = g.tage.map(t => tagName(p.uebersicht[t].datum));
+  blattKopf(g.id, g.name, [aufzaehlung(tage), g.tage.length && portionenText(g.portionen), g.minuten && g.minuten + " Min."].filter(Boolean).join(", "));
+  $("blattinhalt").replaceChildren(...(blatt.tage ? blattTage(p, g) : blattGericht(p, g, tagname)));
+}
+function blattGericht(p, g, tagname) {
+  const teile = [], {tag} = blatt, mehrere = g.tage.length > 1 && tag !== null;
+  if (g.link) {
+    const a = el("a", "In Cookidoo öffnen", "knopf");
+    a.href = g.link; a.target = "_blank"; a.rel = "noopener noreferrer"; teile.push(a);
+  } else if (g.tage.length) {
     const fertig = g.tm7 === g.portionen;
-    if (g.link) {
-      const a = el("a", "In Cookidoo öffnen");
-      a.href = g.link; a.target = "_blank"; a.rel = "noopener noreferrer"; a.style.cssText = "color:var(--akzent);padding:10px 8px 10px 0";
-      k.append(a);
-    } else k.append(knopf(fertig ? (g.cookidoo ? "TM7-Fassung öffnen" : "TM7-Fassung prüfen") : `TM7-Fassung für ${kommazahl(g.portionen)} ${g.portionen === 1 ? "Portion" : "Portionen"} erstellen`, "", async b => {
+    teile.push(knopf(fertig ? (g.cookidoo ? "TM7-Fassung öffnen" : "TM7-Fassung prüfen") : `TM7-Fassung für ${portionenText(g.portionen)} erstellen`, "haupt breit", async b => {
       namen.set(g.id, g.name);
       if (!fertig) {
-        b.disabled = true; zeige("planfehler", "");
+        b.disabled = true;
         try { await api(`rezepte/${g.id}/umwandeln`, {portionen: g.portionen}); }
-        catch (e) { zeige("planfehler", e.message); $("planfehler").scrollIntoView({block: "center"}); b.disabled = false; return; }
+        catch (e) { $("blatt").close(); zeige("planfehler", e.message); $("planfehler").scrollIntoView({block: "center"}); return; }
       }
       location.hash = g.id;
     }));
-    k.append(knopf("KI-Vorschlag statt diesem", "", async () => { await aenderePlan("tauschen", {id: g.id}); scrollTo(0, 0); }),
-      knopf("Selbst ersetzen", "", () => waehleSelbst("Statt " + g.name, {id: g.id})));
-    if (i > 0) k.append(knopf("Früher kochen", "", () => aenderePlan("verschieben", {id: g.id, richtung: -1})));
-    if (i < geplant.length - 1) k.append(knopf("Später kochen", "", () => aenderePlan("verschieben", {id: g.id, richtung: 1})));
-    if (laeuft) k.querySelectorAll("button").forEach(b => { b.disabled = true; });
-    d.append(k); teile.push(d);
-  });
-  const kauf = el("div", undefined, "knoepfe");
-  const b = knopf("Einkaufsliste dazu erstellen", "haupt", () => {
-    wahl = []; haken = {}; ausPlan = [];
-    nimmPlan(p); location.hash = "einkauf";
-  });
-  b.disabled = laeuft || !geplant.length; kauf.append(b); teile.push(kauf);
+  }
+  if (g.hinweise.length) teile.push(kasten("Zur Menge", g.hinweise, "gelb"));
+  const ziel = () => mehrere && !blatt.ganz ? {tag} : g.tage.length ? {id: g.id} : null;
+  if (mehrere) {
+    const w = el("div", undefined, "wahl chips"), nur = [["Alle " + g.tage.length + " Tage", true], ["Nur " + klein(tagname), false]];
+    w.setAttribute("role", "group"); w.setAttribute("aria-label", "Ersetzen gilt für");
+    w.append(...nur.map(([text, ganz]) => {
+      const b = knopf(text, "", () => { blatt.ganz = ganz; w.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+      b.setAttribute("aria-pressed", blatt.ganz === ganz); return b;
+    }));
+    const h = el("p", "Beim Ersetzen ändern:", "leise"); h.style.margin = "16px 0 0";
+    teile.push(h, w);
+  }
+  const zeilen = [];
+  if (g.tage.length) zeilen.push(
+    zeile("Anderes Rezept wählen", "Mit Bildern aus Tandoor und Cookidoo", () => waehleSelbst("Statt " + g.name, ziel())),
+    zeile("KI etwas vorschlagen lassen", "Passend zu euren Vorräten", () => aenderePlan("tauschen", ziel())));
+  zeilen.push(zeile("Tage ändern", "Früher, später oder länger davon essen", () => { blatt.tage = true; zeigeBlatt(); }));
+  if (tag !== null) zeilen.push(zeile(tagname + " frei lassen", "Zum Beispiel, wenn ihr essen geht", () => aenderePlan("tag", {tag, id: null})));
+  if (!g.tage.length) zeilen.push(zeile("Aus dem Plan nehmen", "", () => aenderePlan("entfernen", {id: g.id})));
+  teile.push(aktionen(...zeilen));
+  if (g.grund) teile.push(el("p", g.grund));
+  if (g.zweiter_tag) teile.push(el("p", "Zum Aufwärmen: " + g.zweiter_tag));
+  if (g.kleinkind) teile.push(el("p", "Fürs Kleinkind: " + g.kleinkind));
   return teile;
 }
+function blattTage(p, g) {
+  const geplant = p.gerichte.filter(x => x.tage.length), platz = geplant.indexOf(g), k = el("div", undefined, "knoepfe");
+  if (platz > 0) k.append(knopf("Früher kochen", "", () => aenderePlan("verschieben", {id: g.id, richtung: -1})));
+  if (platz >= 0 && platz < geplant.length - 1) k.append(knopf("Später kochen", "", () => aenderePlan("verschieben", {id: g.id, richtung: 1})));
+  const ul = el("ul", undefined, "liste tagwahl");
+  p.uebersicht.forEach((t, tag) => {
+    if (t.datum < alsDatum(new Date())) return;
+    const li = el("li"), l = el("label"), c = el("input"), text = el("span", tagName(t.datum));
+    c.type = "checkbox"; c.checked = t.id === g.id;
+    if (t.id !== g.id) text.append(el("small", t.gericht ? "Bisher: " + t.gericht : "Frei"));
+    c.addEventListener("change", () => aenderePlan("tag", {tag, id: c.checked ? g.id : null}));
+    l.append(c, text); li.append(l); ul.append(li);
+  });
+  return [k, ...(k.children.length ? [el("p", "Das tauscht die Tage mit dem Gericht davor oder danach.", "leise")] : []),
+    el("h2", "An welchen Tagen esst ihr das?"), ul, knopf("Fertig", "haupt breit", () => $("blatt").close())];
+}
+// Aus den Rezepten heraus: Gericht ansehen oder einem Tag zuordnen.
+function zeigeCookidoo(r) {
+  blatt = null; blattKopf(r.id, r.name, "Original aus Cookidoo");
+  const a = el("a", "In Cookidoo öffnen", "knopf");
+  a.href = r.link; a.target = "_blank"; a.rel = "noopener noreferrer";
+  $("blattinhalt").replaceChildren(a, aktionen(
+    zeile("Einplanen", "Tag im Wochenplan wählen", () => planeEin(r.id, r.name)),
+    zeile("Zutaten einkaufen", "In die Einkaufsliste übernehmen", () => { nimmRezept(r.id, r.name); location.hash = "einkauf"; })));
+  $("blatt").showModal();
+}
+async function planeEin(id, name) {
+  blatt = null; blattKopf(id, name, "Für welchen Tag?");
+  $("blattinhalt").replaceChildren(el("p", "Wochenplan wird geladen ...", "leise"));
+  if (!$("blatt").open) $("blatt").showModal();
+  try {
+    const d = await api("plan"), heute = alsDatum(new Date());
+    const tage = (d.plan?.uebersicht || []).map((t, tag) => ({...t, tag})).filter(t => t.datum >= heute);
+    $("blattinhalt").replaceChildren(tage.length && !d.laeuft ? aktionen(...tage.map(t => zeile(tagName(t.datum), t.gericht ? "Ersetzt: " + t.gericht : "Frei", async () => {
+      try { await api("plan/tauschen", {tag: t.tag, neu: id}); location.hash = "woche"; }
+      catch (e) { $("blattinhalt").replaceChildren(el("p", e.message)); }
+    }))) : el("p", d.laeuft ? "Der Wochenplan wird gerade erstellt. Versuch es gleich noch einmal." : "Es gibt keinen aktuellen Wochenplan. Erstell zuerst einen unter „Woche“."));
+  } catch (e) { $("blattinhalt").replaceChildren(el("p", e.message)); }
+}
+$("planneu").addEventListener("click", () => { zeige("planformfehler", ""); $("planfenster").showModal(); });
 $("planform").addEventListener("submit", async ev => {
   ev.preventDefault();
-  $("planerstellen").disabled = true; zeige("planfehler", "");
+  $("planerstellen").disabled = true; zeige("planformfehler", "");
   const zahlen = Object.fromEntries(["erwachsene", "kleinkinder", "anzahl", "tage"].map(f => [f, Number($("p-" + f).value)]));
   try {
     await api("plan", {...zahlen, beginn: $("p-beginn").value, vorhanden: $("p-vorhanden").value.trim(), wuensche: $("p-wuensche").value.trim(),
       schlagwort: Number($("p-schlagwort").value) || null, cookidoo: $("p-cookidoo").value});
-    $("planneu").open = false;
+    $("planfenster").close();
     await ladePlan(); scrollTo(0, 0);
-  } catch (e) { zeige("planfehler", e.message); $("planfehler").scrollIntoView({block: "center"}); $("planerstellen").disabled = false; }
+  } catch (e) { zeige("planformfehler", e.message); $("planformfehler").scrollIntoView({block: "center"}); $("planerstellen").disabled = false; }
 });
-$("zumplan").addEventListener("click", () => { location.hash = "wochenplan"; });
-$("planzurueck").addEventListener("click", () => { location.hash = ""; });
 
 // Einkauf: Auswahl und Haken bleiben auf diesem Gerät, auch wenn die Seite neu lädt.
 let wahl = [], haken = {}, genannt = [], ausPlan = [], planKennung = null, planGerichte = null, aufListe = {offen: [], erledigt: []}, standrunde = 0, postenliste = [], runde = 0;
 try { ({wahl, haken, genannt, ausPlan, planKennung} = {wahl, haken, genannt, ausPlan, planKennung, ...JSON.parse(localStorage.getItem("tm7-einkauf") || "{}")}); } catch { /* leer beginnen */ }
 function merke() { try { localStorage.setItem("tm7-einkauf", JSON.stringify({wahl, haken, genannt, ausPlan, planKennung})); } catch { /* nur ohne Gedächtnis */ } }
 // ausPlan merkt sich, welche Gerichte mit wie vielen Portionen aus dem Wochenplan kamen.
-function planKern(p) { return p.gerichte.filter(g => g.tage.length).map(g => ({id: g.id, name: g.name, portionen: g.portionen})); }
+const heuteIso = () => alsDatum(new Date());
+const kochtag = (p, g) => p.uebersicht[g.tage[0]]?.datum;
+// Was vor heute gekocht wurde, muss niemand mehr einkaufen.
+function planGerichteOffen(p) { return p.gerichte.filter(g => g.tage.length && kochtag(p, g) >= heuteIso()); }
+function planKern(p) { return planGerichteOffen(p).map(g => ({id: g.id, name: g.name, portionen: g.portionen})); }
 function nimmPlan(p) {
   const kern = planKern(p), selbst = wahl.filter(r => !ausPlan.some(x => x.id === r.id) && !kern.some(x => x.id === r.id));
+  if (planKennung !== null && planKennung !== p.erstellt) haken = {};
   wahl = [...kern.map(x => ({...x})), ...selbst];
-  ausPlan = kern; planKennung = p.erstellt; genannt = p.gerichte.filter(g => g.tage.length).flatMap(g => g.nutzt);
+  ausPlan = kern; planKennung = p.erstellt; genannt = planGerichteOffen(p).flatMap(g => g.nutzt);
   merke();
 }
 async function pruefePlan() {
-  $("planneuer").hidden = true;
-  if (!ausPlan.length) return;
+  $("planneuer").hidden = $("plandazu").hidden = true;
   const d = await api("plan");
   if (d.laeuft || !d.plan) return;
   planGerichte = d.plan;
-  const als = kern => JSON.stringify(kern.map(x => [String(x.id), x.portionen]).sort());
-  $("planneuer").hidden = als(planKern(d.plan)) === als(ausPlan);
+  const kern = planKern(d.plan);
+  if (!wahl.length) { if (kern.length) nimmPlan(d.plan); return; }
+  if (planKennung === null) { $("plandazu").hidden = !kern.length; return; }
+  const als = k => JSON.stringify(k.map(x => [String(x.id), x.portionen]).sort());
+  const gekocht = d.plan.gerichte.filter(g => g.tage.length && kochtag(d.plan, g) < heuteIso()).map(g => g.id);
+  $("planneuer").hidden = planKennung === d.plan.erstellt && als(kern) === als(ausPlan.filter(x => !gekocht.includes(x.id)));
 }
+$("plandazu").firstElementChild.addEventListener("click", () => {
+  nimmPlan(planGerichte); $("plandazu").hidden = true; zeigeAuswahl(); ladePosten();
+});
 $("plananpassen").addEventListener("click", () => {
   nimmPlan(planGerichte); $("planneuer").hidden = true; zeigeAuswahl(); ladePosten();
 });
@@ -725,7 +901,7 @@ const stehtDrauf = p => planKennung !== null && offener(p)?.plan === mengeText(p
 const fehlt = p => !istDa(p) && !stehtDrauf(p);
 function listenhinweis(p) {
   const o = offener(p), e = erledigter(p);
-  if (stehtDrauf(p)) return "Steht schon auf der Liste";
+  if (stehtDrauf(p)) return "";
   if (o && o.plan !== null && planKennung !== null) return `Auf der Liste: ${o.menge || "ohne Menge"}, wird angepasst`;
   if (o) return `Steht schon auf der Liste${o.menge ? ": " + o.menge : ""}, wird ergänzt`;
   if (e) return `Am ${tagText(e.tag, 0)} gesendet${e.menge ? " (" + e.menge + ")" : ""}, schon gekauft?`;
@@ -758,6 +934,9 @@ function zeigeUnnoetig() {
 }
 
 function zeigeAuswahl() {
+  const n = ausPlan.filter(x => wahl.some(r => r.id === x.id)).length, m = wahl.length;
+  $("einkaufworum").textContent = !m ? "Wähl unten ein Rezept oder erstell zuerst einen Wochenplan."
+    : `Für ${m} ${m === 1 ? "Gericht" : "Gerichte"}${n === m ? " aus dem Wochenplan" : ""}. Hakt ab, was ihr schon habt.`;
   if (!wahl.length) { $("auswahl").replaceChildren(el("p", "Noch kein Rezept gewählt.", "leise")); return; }
   const ul = el("ul", undefined, "liste auswahl");
   for (const r of wahl) {
@@ -794,27 +973,37 @@ async function ladePosten() {
   } catch (e) { if (meine === runde) zeige("einkauffehler", e.message); }
 }
 function zeigePosten() {
-  $("posten").replaceChildren(...postenliste.map(p => {
-    const li = el("li"), l = el("label"), c = el("input"), t = el("span");
-    c.type = "checkbox"; c.checked = istDa(p); l.className = c.checked ? "da" : "";
-    c.addEventListener("change", () => {
-      haken[p.name] = c.checked; l.className = c.checked ? "da" : ""; merke(); zaehle();
-    });
-    t.append(el("strong", p.name), p.menge ? " " + p.menge : "",
-      el("span", [listenhinweis(p), genannt.includes(p.name) && "Laut Wochenplan da, reicht es?", p.notiz, wahl.length > 1 ? p.rezepte.join(", ") : ""].filter(Boolean).join(" · "), "leise"));
-    l.append(c, t); li.append(l); return li;
-  }));
+  const fokus = document.activeElement?.dataset?.posten;
+  const gruppe = (titel, posten) => {
+    if (!posten.length) return [];
+    const ul = el("ul", undefined, "liste posten");
+    ul.append(...posten.map(p => {
+      const li = el("li"), l = el("label"), c = el("input"), t = el("span");
+      c.type = "checkbox"; c.checked = istDa(p); c.dataset.posten = p.name; l.className = c.checked ? "da" : "";
+      c.addEventListener("change", () => { haken[p.name] = c.checked; merke(); zeigePosten(); });
+      t.append(el("strong", p.name),
+        el("span", [listenhinweis(p), genannt.includes(p.name) && !c.checked && "Laut Wochenplan da, reicht es?", p.notiz, wahl.length > 1 ? p.rezepte.join(", ") : ""].filter(Boolean).join(" · "), "leise"));
+      l.append(c, t, el("span", p.menge, "menge")); li.append(l); return li;
+    }));
+    return [el("h2", titel), ul];
+  };
+  $("posten").replaceChildren(...gruppe("Fehlt noch", postenliste.filter(fehlt)),
+    ...gruppe("Steht schon auf der Liste", postenliste.filter(p => !istDa(p) && stehtDrauf(p))), ...gruppe("Habt ihr schon", postenliste.filter(istDa)));
+  // Der Haken verschiebt die Zutat in eine andere Gruppe, die Tastatur bleibt bei ihr.
+  if (fokus) [...document.querySelectorAll("[data-posten]")].find(c => c.dataset.posten === fokus)?.focus({preventScroll: true});
   zaehle();
 }
 function zaehle() {
   zeigeUnnoetig();
   const n = postenliste.filter(fehlt).length;
-  $("einkaufsenden").textContent = n ? `${n} ${n === 1 ? "Zutat" : "Zutaten"} auf die Liste setzen` : postenliste.some(stehtDrauf) ? "Alles steht schon auf der Liste" : "Alles da, nichts zu kaufen";
+  $("einkaufsenden").textContent = n ? `${n} ${n === 1 ? "Zutat" : "Zutaten"} ${/\(Bring\)$/.test($("ziel").selectedOptions[0]?.textContent) ? "an Bring senden" : "auf die Liste setzen"}` : postenliste.some(stehtDrauf) ? "Alles steht schon auf der Liste" : "Alles da, nichts zu kaufen";
+  if (n && !$("ziel").value) $("einkaufsenden").textContent = "Wähl unten eure Einkaufsliste";
   $("einkaufsenden").disabled = !n || !$("ziel").value;
 }
 async function ladeEinkauf() {
+  try { await pruefePlan(); } catch { /* Ohne Plan zählen die selbst gewählten Rezepte. */ }
   zeigeAuswahl();
-  const teile = [ladePosten(), sucheEinkauf(), pruefePlan().catch(() => {})];
+  const teile = [ladePosten(), sucheEinkauf()];
   teile.push(api("vorrat").then(v => { $("vorrat").value = v.text; }).catch(() => {}));
   teile.push(api("einkauf/listen").then(listen => {
     const bisher = $("ziel").value;
@@ -849,8 +1038,6 @@ async function sucheEinkauf() {
 }
 $("einkaufsuche").addEventListener("submit", ev => { ev.preventDefault(); sucheEinkauf(); });
 $("ziel").addEventListener("change", ladeStand);
-$("zumeinkauf").addEventListener("click", () => { location.hash = "einkauf"; });
-$("einkaufzurueck").addEventListener("click", () => { location.hash = ""; });
 $("vorratspeichern").addEventListener("click", async () => {
   try { await api("vorrat", {text: $("vorrat").value}); await ladePosten(); }
   catch (e) { zeige("einkauffehler", e.message); }
@@ -866,63 +1053,52 @@ $("einkaufsenden").addEventListener("click", async () => {
     const n = d.gesendet.length;
     if (d.fehler) {
       // Schon Gesendetes abhaken, damit ein zweiter Versuch nichts doppelt einträgt.
-      d.gesendet.forEach(name => { haken[name] = true; });
+      // Beim Wochenplan erkennt die App das selbst an der Liste.
+      if (planKennung === null) d.gesendet.forEach(name => { haken[name] = true; });
       merke(); await ladeStand();
-      zeige("einkauffehler", `${n} von ${offenePosten.length} eingetragen und hier abgehakt. ${d.fehler}`);
+      zeige("einkauffehler", `${n} von ${offenePosten.length} eingetragen. ${d.fehler}`);
     } else {
       zeige("einkaufstand", `${n} ${n === 1 ? "Zutat steht" : "Zutaten stehen"} jetzt auf „${$("ziel").selectedOptions[0].textContent}“.`);
-      wahl = []; haken = {}; genannt = []; ausPlan = []; planKennung = null; postenliste = [];
+      if (planKennung === null) { wahl = []; haken = {}; genannt = []; postenliste = []; await pruefePlan().catch(() => {}); }
+      else for (const name of Object.keys(haken)) if (!haken[name]) delete haken[name];
       merke(); zeigeAuswahl(); ladePosten();
     }
     scrollTo(0, 0);
   } catch (e) { zeige("einkauffehler", e.message); $("einkauffehler").scrollIntoView({block: "center"}); zaehle(); }
 });
 
+const SEITEN = {woche: ladePlan, rezepte: ladeRezepte, einkauf: ladeEinkauf};
+const TITEL = {woche: "planname", rezepte: "rezeptename", einkauf: "einkaufname", neues: "neuesname", detail: "name"};
 function wechsel() {
-  if ($("planwahl").open) $("planwahl").close();
+  document.querySelectorAll("dialog[open]").forEach(d => d.close());
   clearTimeout(uhr);
-  const kaufen = location.hash === "#einkauf";
-  planOffen = location.hash === "#wochenplan";
-  $("wochenplan").hidden = !planOffen;
-  if (planOffen) {
-    offen = neuOffen = null;
-    $("start").hidden = $("detail").hidden = $("einkauf").hidden = $("neues").hidden = true;
-    scrollTo(0, 0);
-    $("planname").focus({preventScroll: true});
-    return ladePlan();
-  }
-  neuOffen = location.hash.startsWith("#neu-") ? location.hash.slice(5) : null;
-  $("neues").hidden = neuOffen === null;
-  if (neuOffen !== null) {
-    offen = null;
-    $("start").hidden = $("detail").hidden = $("einkauf").hidden = true;
+  const ort = location.hash.slice(1);
+  neuOffen = ort.startsWith("neu-") ? ort.slice(4) : null;
+  offen = Number(ort) || null;
+  const seite = neuOffen !== null ? "neues" : offen !== null ? "detail" : ort in SEITEN ? ort : "woche";
+  planOffen = seite === "woche";
+  Object.keys(TITEL).forEach(s => { $(s).hidden = s !== seite; });
+  const reiter = seite in SEITEN ? seite : "rezepte";
+  document.querySelectorAll(".reiter a").forEach(a => {
+    if (a.hash === "#" + reiter) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  scrollTo(0, 0);
+  if (seite === "neues") {
     $("neuesname").textContent = "Neues Rezept"; $("neuesdaten").textContent = "";
     $("neuesinhalt").replaceChildren(); zeige("neuesstand", ""); zeige("neuesfehler", "");
-    scrollTo(0, 0);
-    $("neuesname").focus({preventScroll: true});
-    return ladeNeues(neuOffen);
   }
-  $("einkauf").hidden = !kaufen;
-  if (kaufen) {
-    offen = null;
-    $("start").hidden = $("detail").hidden = true;
-    zeige("einkaufstand", "");
-    scrollTo(0, 0);
-    $("einkaufname").focus({preventScroll: true});
-    return ladeEinkauf();
+  if (seite === "detail") {
+    $("name").textContent = namen.get(offen) || ""; $("eckdaten").textContent = "";
+    $("inhalt").replaceChildren(); zeige("stand", ""); zeige("fehler", "");
   }
-  offen = Number(location.hash.slice(1)) || null;
-  $("start").hidden = offen !== null;
-  $("detail").hidden = offen === null;
-  if (offen === null) return ladeStart();
-  $("name").textContent = namen.get(offen) || "";
-  $("eckdaten").textContent = "";
-  $("inhalt").replaceChildren();
-  zeige("stand", ""); zeige("fehler", "");
-  scrollTo(0, 0);
-  ladeDetail(offen).then(() => $("name").focus({preventScroll: true}));
+  if (seite === "einkauf") zeige("einkaufstand", "");
+  $(TITEL[seite]).focus({preventScroll: true});
+  if (seite === "neues") return ladeNeues(neuOffen);
+  if (seite === "detail") return ladeDetail(offen);
+  SEITEN[seite]();
 }
 addEventListener("hashchange", wechsel);
+ladeStatus();
 wechsel();
 </script>
 </body>

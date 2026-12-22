@@ -1,3 +1,11 @@
+# 0.9.0
+
+- Neuer Aufbau mit den Reitern Woche, Rezepte und Einkauf. Die App startet mit der Woche.
+- Ein Tipp auf einen Tag öffnet alles zum Gericht: ersetzen, Tage ändern, frei lassen, in Cookidoo öffnen.
+- Alle Rezepte aus Tandoor und Cookidoo mit Bildern, Suche und Filter. Von dort lassen sie sich einplanen.
+- Der Einkauf übernimmt den Wochenplan von selbst und trennt, was fehlt, was auf der Liste steht und was
+  da ist.
+
 # 0.8.0
 
 - Rezeptbilder aus Tandoor und Cookidoo in der Rezeptwahl, in der Suche und im Wochenplan.

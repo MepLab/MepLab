@@ -775,7 +775,7 @@ async def plan_rezepte(request: web.Request) -> web.Response:
         for i, n in await tandoor(request.app[SITZUNG]).suche(text)
     ]
     treffer += [
-        {"id": i, "name": r["name"], "quelle": "Cookidoo"}
+        {"id": i, "name": r["name"], "quelle": "Cookidoo", "link": r["link"]}
         for i, r in lies_gemerkte(request.app).items()
         if text.casefold() in r["name"].casefold()
     ]
