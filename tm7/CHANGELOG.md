@@ -1,3 +1,8 @@
+# 0.3.1
+
+- Der Grundvorrat erkennt auch Zusätze wie „Wasser zum Kochen“.
+- Das Protokoll sagt, ob das Bild übertragen wurde.
+
 # 0.3.0
 
 - Überträgt das Rezeptbild aus Tandoor nach Cookidoo.

@@ -53,6 +53,12 @@ def namen(text: str) -> set[str]:
     return {n.strip().casefold() for n in text.replace("\n", ",").split(",") if n.strip()}
 
 
+def im_vorrat(name: str, vorrat: set[str]) -> bool:
+    """„Wasser“ gilt auch für „Wasser zum Kochen“, aber nicht für „Wassermelone“."""
+    name = name.casefold()
+    return any(name == v or name.startswith((f"{v} ", f"{v},")) for v in vorrat)
+
+
 def sammle(rezepte: list[tuple[dict[str, Any], float]], vorrat: set[str]) -> list[Posten]:
     """rezepte: Tandoor-Daten und gewünschte Portionen. vorrat: Namen in Kleinschreibung."""
     ergebnis: dict[str, Posten] = {}
@@ -69,7 +75,7 @@ def sammle(rezepte: list[tuple[dict[str, Any], float]], vorrat: set[str]) -> lis
                     posten.da
                     or bool(lebensmittel.get("food_onhand"))
                     or bool(lebensmittel.get("ignore_shopping"))
-                    or name.casefold() in vorrat
+                    or im_vorrat(name, vorrat)
                 )
                 if rezept["name"] not in posten.rezepte:
                     posten.rezepte.append(rezept["name"])

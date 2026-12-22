@@ -11,7 +11,7 @@ from test_web import KOPF, aufrufe, starte, wandle  # noqa: F401
 from tm7 import web as tm7_web
 from tm7.cookidoo import als_jpeg
 from tm7.dienste import lade
-from tm7.einkauf import namen, sammle
+from tm7.einkauf import im_vorrat, namen, sammle
 from tm7.fehler import TM7Fehler
 
 
@@ -29,6 +29,11 @@ def test_fasst_rezepte_zusammen():
     assert posten["Brühe"].menge() == "750 ml"
     assert posten["Zwiebel"].menge() == "1,5"
     assert [n for n, p in posten.items() if p.da] == ["Salz", "Zwiebel"]
+
+
+def test_grundvorrat_erkennt_zusaetze():
+    treffer = [im_vorrat(n, {"wasser"}) for n in ("Wasser zum Kochen", "wasser", "Wassermelone")]
+    assert treffer == [True, True, False]
 
 
 def test_bild_wird_zu_jpeg():

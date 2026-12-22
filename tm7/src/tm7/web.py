@@ -161,6 +161,7 @@ async def rezept(request: web.Request) -> web.Response:
             "fehler": fehler,
             "warnungen": warnungen,
             "cookidoo": datei.cookidoo_id is not None,
+            "bild": datei.bild is not None,
         }
     return web.json_response(ergebnis)
 
@@ -242,6 +243,7 @@ async def sende_bild(
     try:
         bild = await tandoor(request.app[SITZUNG]).bild(nummer(request))
         if bild is None:
+            _LOG.info("Rezept %s hat in Tandoor kein Bild.", nummer(request))
             return None
         summe = hashlib.sha256(bild).hexdigest()
         bekannt = datei.bild if ersetzt else None
@@ -249,6 +251,9 @@ async def sende_bild(
             return None
         if await uebertrage_bild(kennung, bild, ersetzt and bekannt is None, *zugang):
             merke(pfad, datei, cookidoo_id=kennung, bild=summe)
+            _LOG.info("Bild zu Rezept %s übertragen.", nummer(request))
+        else:
+            _LOG.info("Rezept %s hat in Cookidoo schon ein Foto, es bleibt.", nummer(request))
     except TM7Fehler as e:
         _LOG.warning("Bild zu Rezept %s: %s", nummer(request), e)
         return f"Das Bild kam nicht mit: {e}"
