@@ -62,6 +62,7 @@ BILD_ZIEL = "https://api-eu.cloudinary.com/v1_1/vorwerk-users-gc/image/upload"
 BILD_SCHLUESSEL = "993585863591145"
 BILD_VORGABE = "prod-customer-recipe-signed"
 BILD_KANTE = 1600
+VORSCHAU_FORMAT = "t_web_rdp_recipe_584x480_1_5x"
 MERKLISTE_FORMAT = "application/vnd.vorwerk.organize.bookmark.mobile+json"
 ORIGINAL = re.compile(r"r\d+")
 
@@ -258,6 +259,14 @@ class CookidooZugang(Cookidoo):
         await self._sende(recipe_id, {"image": pfad, "isImageOwnedByUser": False}, (0,))
 
 
+def bildadresse(daten: dict[str, Any]) -> str | None:
+    for bild in daten.get("descriptiveAssets") or []:
+        adresse = str(bild.get("square") or bild.get("landscape") or "")
+        if adresse.startswith("https://"):
+            return adresse.replace("{transformation}", VORSCHAU_FORMAT)
+    return None
+
+
 def wie_tandoor(daten: dict[str, Any], link: str) -> dict[str, Any]:
     def menge(angabe: dict[str, Any] | None) -> tuple[float, str]:
         angabe = angabe or {}
@@ -287,6 +296,7 @@ def wie_tandoor(daten: dict[str, Any], link: str) -> dict[str, Any]:
         "id": daten["id"],
         "name": daten["title"],
         "link": link,
+        "image": bildadresse(daten),
         "servings": menge(ausbeute.get("quantity"))[0] or 1,
         "servings_text": ausbeute.get("unitNotation") or "",
         "working_time": int(arbeit),
@@ -379,6 +389,32 @@ async def lies_originale(
             raise TM7Fehler("Cookidoo liefert die Liste in einem unbekannten Format.") from e
 
 
+async def lies_nach(
+    kennungen: list[str], email: str, passwort: str, land: str, sprache: str
+) -> dict[str, dict[str, Any]]:
+    """Liest schon bekannte Rezepte noch einmal, langsam, damit Cookidoo nicht bremst."""
+    neu: dict[str, dict[str, Any]] = {}
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as session:
+        try:
+            cookidoo = await _angemeldet(session, email, passwort, land, sprache)
+            for kennung in kennungen:
+                neu[kennung] = await cookidoo.original(kennung)
+                await asyncio.sleep(1)
+        except (
+            CookidooException,
+            aiohttp.ClientError,
+            TimeoutError,
+            AttributeError,
+            KeyError,
+            TypeError,
+            ValueError,
+        ) as e:
+            _LOG.warning(
+                "Cookidoo: %s von %s Rezepten nachgelesen: %s", len(neu), len(kennungen), e
+            )
+    return neu
+
+
 async def lege_an(datei: Rezeptdatei, email: str, passwort: str, land: str, sprache: str) -> str:
     rezept = cookidoo_rezept(datei)
     async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as session:
@@ -430,14 +466,14 @@ async def aktualisiere(
     return datei.cookidoo_id
 
 
-def als_jpeg(bild: bytes) -> bytes:
+def als_jpeg(bild: bytes, kante: int = BILD_KANTE) -> bytes:
     """Cookidoo nimmt kein WebP oder GIF an, deshalb geht jedes Bild als JPEG hinaus."""
     try:
         with Image.open(BytesIO(bild)) as quelle:
             fertig = ImageOps.exif_transpose(quelle).convert("RGBA")
     except (OSError, ValueError, Image.DecompressionBombError) as e:
         raise TM7Fehler("Das Bild aus Tandoor ist nicht lesbar.") from e
-    fertig.thumbnail((BILD_KANTE, BILD_KANTE))
+    fertig.thumbnail((kante, kante))
     grund = Image.new("RGB", fertig.size, "white")
     grund.paste(fertig, mask=fertig.getchannel("A"))
     ausgabe = BytesIO()

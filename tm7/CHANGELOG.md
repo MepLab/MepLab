@@ -1,3 +1,9 @@
+# 0.8.0
+
+- Rezeptbilder aus Tandoor und Cookidoo in der Rezeptwahl, in der Suche und im Wochenplan.
+- Das Fenster zur Rezeptwahl schließt beim Klick daneben. „Schließen“ und die Suche bleiben beim Scrollen
+  sichtbar.
+
 # 0.7.0
 
 - Zweimal Senden trägt nichts mehr doppelt ein. Die App ändert ihre eigenen Mengen auf der Liste und

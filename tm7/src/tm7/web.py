@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -26,6 +27,7 @@ from .cookidoo import (
     als_jpeg,
     lege_an,
     lies_listen,
+    lies_nach,
     lies_originale,
     teste_anmeldung,
     uebertrage_bild,
@@ -65,6 +67,9 @@ PFLICHT = {
 MAX_ORIGINALE = 100
 PLANSENSOR = "sensor.tm7_wochenplan"
 SENSORTAKT = 300
+VORSCHAUKANTE = 640
+BILD_HALTBAR = 7 * 24 * 3600
+OHNE_BILD_MERKEN = 3600
 GRUNDVORRAT = "Wasser, Salz, Pfeffer"
 _LOG = logging.getLogger("tm7")
 
@@ -81,6 +86,8 @@ class Zustand:
     planfehler: str | None = None
     hochladen: asyncio.Lock = field(default_factory=asyncio.Lock)
     einkauf: asyncio.Lock = field(default_factory=asyncio.Lock)
+    bildlader: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(4))
+    ohne_bild: dict[int | str, float] = field(default_factory=dict)
 
     def pfad(self, rezept_id: int) -> Path:
         return self.ordner / f"{rezept_id}.json"
@@ -96,6 +103,10 @@ class Zustand:
     @property
     def originale(self) -> Path:
         return self.ordner.parent / "cookidoo-rezepte.json"
+
+    @property
+    def bilder(self) -> Path:
+        return self.ordner.parent / "bilder"
 
     @property
     def merkzettel(self) -> Path:
@@ -372,6 +383,57 @@ async def hole_rezept(app: web.Application, nummer: int | str) -> dict[str, Any]
     if rezept is None:
         raise TM7Fehler("Ein Cookidoo-Rezept ist hier nicht mehr bekannt. Bitte entfernen.")
     return rezept
+
+
+async def lade_vorschau(app: web.Application, nummer: int | str) -> bytes | None:
+    if isinstance(nummer, int):
+        bild = await tandoor(app[SITZUNG]).bild(nummer)
+    else:
+        adresse = (lies_gemerkte(app).get(nummer) or {}).get("image")
+        if not adresse:
+            return None
+        try:
+            async with app[SITZUNG].get(adresse, timeout=aiohttp.ClientTimeout(total=20)) as r:
+                bild = await r.read() if r.status == 200 else None
+        except (aiohttp.ClientError, TimeoutError):
+            return None
+    return await asyncio.to_thread(als_jpeg, bild, VORSCHAUKANTE) if bild else None
+
+
+async def vorschaubild(request: web.Request) -> web.StreamResponse:
+    """Kleines Rezeptbild. Tandoor selbst ist vom Handy aus oft nicht erreichbar."""
+    zustand, nummer = request.app[ZUSTAND], kennung(request.match_info["id"])
+    pfad = zustand.bilder / f"{nummer}.jpg"
+    if not pfad.is_file() or time.time() - pfad.stat().st_mtime > BILD_HALTBAR:
+        if time.time() - zustand.ohne_bild.get(nummer, 0) < OHNE_BILD_MERKEN:
+            raise web.HTTPNotFound
+        try:
+            async with zustand.bildlader:
+                bild = await lade_vorschau(request.app, nummer)
+        except TM7Fehler as e:
+            _LOG.info("Kein Vorschaubild zu %s: %s", nummer, e)
+            bild = None
+        if bild is None:
+            zustand.ohne_bild[nummer] = time.time()
+            raise web.HTTPNotFound
+        zustand.bilder.mkdir(exist_ok=True)
+        pfad.write_bytes(bild)
+    return web.FileResponse(pfad, headers={"Cache-Control": "private, max-age=86400"})
+
+
+async def ergaenze_bilder(app: web.Application) -> None:
+    """Vor 0.8.0 gelesene Cookidoo-Rezepte kennen ihr Bild noch nicht."""
+    fehlen = [i for i, r in lies_gemerkte(app).items() if "image" not in r]
+    if not fehlen:
+        return
+    try:
+        neu = await lies_nach(fehlen, *cookidoo_zugang())
+    except TM7Fehler as e:
+        _LOG.warning("Bilder aus Cookidoo: %s", e)
+        return
+    app[ZUSTAND].originale.write_text(json.dumps(lies_gemerkte(app) | neu), encoding="utf-8")
+    app[ZUSTAND].ohne_bild.clear()
+    _LOG.info("Bilder zu %s Cookidoo-Rezepten ergänzt.", len(neu))
 
 
 async def einkauf(request: web.Request) -> web.Response:
@@ -990,8 +1052,15 @@ async def _dienste(app: web.Application):
 
         ohr = asyncio.create_task(teilen.horche(session, annehmen))
         sensor = asyncio.create_task(pflege_sensor(app))
+        bilder = asyncio.create_task(ergaenze_bilder(app))
         yield
-        aufgaben = [ohr, sensor, *app[ZUSTAND].laufend.values(), *app[ZUSTAND].liest.values()]
+        aufgaben = [
+            ohr,
+            sensor,
+            bilder,
+            *app[ZUSTAND].laufend.values(),
+            *app[ZUSTAND].liest.values(),
+        ]
         if app[ZUSTAND].plant:
             aufgaben.append(app[ZUSTAND].plant)
         for aufgabe in aufgaben:
@@ -1008,6 +1077,7 @@ def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
             web.get("/", seite),
             web.get("/api/status", status),
             web.get("/api/suche", suche),
+            web.get(r"/api/bild/{id:r?\d+}", vorschaubild),
             web.get("/api/rezepte", rezepte),
             web.get(r"/api/rezepte/{id:\d+}", rezept),
             web.post(r"/api/rezepte/{id:\d+}/umwandeln", umwandeln),

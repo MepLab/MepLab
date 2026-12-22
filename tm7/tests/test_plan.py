@@ -2,8 +2,10 @@ import asyncio
 import copy
 import json
 from datetime import date
+from io import BytesIO
 
 from beispiele import TANDOOR, ki_antwort
+from PIL import Image
 from test_web import KOPF, starte, wandle
 from yarl import URL
 
@@ -297,3 +299,39 @@ def test_plan_von_hand_aendern(tmp_path, monkeypatch):
         assert plan["gerichte"] == []
 
     starte(ablauf, ordner, monkeypatch, antwort=antwort)
+
+
+def test_vorschaubilder(tmp_path, monkeypatch):
+    ordner = tmp_path / "rezepte"
+    ordner.mkdir()
+    datei = BytesIO()
+    Image.new("RGB", (2000, 1000), "red").save(datei, "PNG")
+    anfragen, nachgelesen = [], []
+
+    async def bild(_self, nummer):
+        anfragen.append(nummer)
+        return datei.getvalue() if nummer == 42 else None
+
+    async def nach(kennungen, *_zugang):
+        nachgelesen.extend(kennungen)
+        return {k: {**ORIGINAL, "image": None} for k in kennungen}
+
+    monkeypatch.setattr(Tandoor, "bild", bild)
+    monkeypatch.setattr(tm7_web, "lies_nach", nach)
+    alt = {k: v for k, v in ORIGINAL.items() if k != "image"}
+    (tmp_path / "cookidoo-rezepte.json").write_text(json.dumps({"r7": alt, "r8": ORIGINAL}))
+
+    async def ablauf(client):
+        for _ in range(2):
+            r = await client.get("/api/bild/42")
+            assert Image.open(BytesIO(await r.read())).size == (640, 320)
+            assert (await client.get("/api/bild/5")).status == 404
+        assert (await client.get("/api/bild/r7")).status == 404
+        assert (await client.get("/api/bild/..%2Fx")).status == 404
+
+    starte(ablauf, ordner, monkeypatch)
+    # Beides wird gemerkt, auch dass ein Bild fehlt.
+    assert anfragen == [42, 5] and nachgelesen == ["r7"]
+    bilder = [{"square": "https://assets.example/{transformation}/a"}]
+    adresse = wie_tandoor({**COOKIDOO, "descriptiveAssets": bilder}, "x")["image"]
+    assert adresse == "https://assets.example/t_web_rdp_recipe_584x480_1_5x/a"
