@@ -1,3 +1,7 @@
+# 0.2.3
+
+- Überträgt Rezepte abschnittsweise. Cookidoo nimmt sie seit dem 16.12.2026 nicht mehr am Stück an.
+
 # 0.2.2
 
 - Wartet nach dem Anlegen, bis Cookidoo bereit ist, und versucht es bei Bedarf erneut.

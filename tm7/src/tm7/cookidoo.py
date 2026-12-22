@@ -3,7 +3,6 @@
 import asyncio
 import logging
 from contextlib import suppress
-from http import HTTPStatus
 from typing import Any
 
 import aiohttp
@@ -28,6 +27,7 @@ from cookidoo_api import (
     ThermomixSteamingAccessory,
     get_localization_options,
 )
+from yarl import URL
 
 from .anzeige import einstellung_text, schritt_text
 from .fehler import TM7Fehler
@@ -35,9 +35,22 @@ from .modell import Einstellung, Original, Rezeptdatei, Schritt
 
 _LOG = logging.getLogger(__name__)
 
-# Cookidoo braucht nach dem Anlegen einen Moment, bis sich das leere Rezept füllen lässt.
-WARTEZEITEN = (3, 5, 10)
-VORUEBERGEHEND = {HTTPStatus.NOT_FOUND, HTTPStatus.CONFLICT, HTTPStatus.TOO_MANY_REQUESTS}
+# Seit dem 16.12.2026 nimmt Cookidoo je Anfrage nur noch einen Abschnitt eines Rezepts an.
+# Mehrere zusammen ergeben Fehler 400 "clientError" ohne Begründung.
+ABSCHNITTE = (
+    ("name",),
+    ("tools",),
+    ("yield",),
+    ("prepTime", "cookTime", "totalTime"),
+    ("ingredients",),
+    ("instructions",),
+    ("hints",),
+)
+# Ein neues Rezept lässt sich erst nach gut zwei Sekunden füllen, bis dahin kommt derselbe Fehler.
+WARTEZEITEN = (2.5, 1, 1, 2, 2, 3)
+# Cookidoo erlaubt etwa zehn Anfragen je Minute.
+PAUSE_BEI_ANDRANG = 20
+VERSUCHE_BEI_ANDRANG = 4
 
 MODI = {
     "kneten": ThermomixMode.DOUGH,
@@ -119,7 +132,7 @@ def cookidoo_rezept(datei: Rezeptdatei) -> CookidooCreateCustomRecipe:
 
 
 class CookidooZugang(Cookidoo):
-    """Füllt neue Rezepte mit Geduld und meldet, was Cookidoo an einem Rezept stört."""
+    """Überträgt Rezepte abschnittsweise und meldet, was Cookidoo daran stört."""
 
     neu = False
     rezept_id: str | None = None
@@ -131,22 +144,35 @@ class CookidooZugang(Cookidoo):
         url = self.api_endpoint / self._path("customer-recipes:recipe-details").format(
             **self.localization.__dict__, id=recipe_id
         )
+        # Foto und Status fasst die App nie an, deshalb fehlen sie in ABSCHNITTE.
+        abschnitte = [{feld: payload[feld] for feld in felder} for felder in ABSCHNITTE]
+        if self.neu:  # Der Name steht schon drin, und Hinweise hat es noch keine.
+            abschnitte = [a for a in abschnitte[1:] if a.get("hints") != ""]
+        wartezeiten = WARTEZEITEN if self.neu else (0,)
+        for abschnitt in abschnitte:
+            await self._sende(url, abschnitt, wartezeiten)
+            wartezeiten = (0,)
+        self.gefuellt = True
+
+    async def _sende(self, url: URL, abschnitt: dict[str, Any], wartezeiten: tuple) -> None:
         kopf = {**self._api_headers, "CONTENT-TYPE": "application/json"}
-        wartezeiten = WARTEZEITEN if self.neu else (0, *WARTEZEITEN[:1])
-        for versuch, pause in enumerate(wartezeiten, 1):
+        fehler = ""
+        for pause in wartezeiten:
             await asyncio.sleep(pause)
-            await self._ensure_token()
-            # Eigene Anfrage, weil die Bibliothek Status und Begründung verschluckt.
-            async with self._session.patch(url, headers=kopf, json=payload) as r:
-                if r.status < 400:
-                    self.gefuellt = True
-                    return
-                text = " ".join((await r.text()).split())[:300]
-                status = r.status
-            _LOG.warning("Cookidoo antwortet auf Versuch %s mit %s: %s", versuch, status, text)
-            if status not in VORUEBERGEHEND and status < 500:
-                break
-        raise CookidooRequestException(f"Das Rezept wurde abgelehnt (Fehler {status}): {text}")
+            for _ in range(VERSUCHE_BEI_ANDRANG):
+                await self._ensure_token()
+                # Eigene Anfrage, weil die Bibliothek Status und Begründung verschluckt.
+                async with self._session.patch(url, headers=kopf, json=abschnitt) as r:
+                    if r.status < 400:
+                        return
+                    text = " ".join((await r.text()).split())[:300]
+                    status, warten = r.status, r.headers.get("Retry-After", "")
+                if status != 429:
+                    break
+                await asyncio.sleep(min(int(warten), 60) if warten.isdigit() else PAUSE_BEI_ANDRANG)
+            fehler = f"{'/'.join(abschnitt)} abgelehnt (Fehler {status}): {text}"
+            _LOG.warning("Cookidoo: %s", fehler)
+        raise CookidooRequestException(fehler)
 
 
 async def _angemeldet(
