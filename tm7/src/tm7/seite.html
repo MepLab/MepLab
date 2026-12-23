@@ -108,6 +108,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 .hinweis small{display:block}
 .knopf{display:flex;align-items:center;justify-content:center;min-height:48px;padding:8px 16px;border-radius:8px;background:var(--akzent);color:var(--auf-akzent);font-weight:600;text-decoration:none}
 .breit{width:100%;min-height:48px}
+.breit+.breit{margin-top:8px}
 .senden{position:sticky;bottom:calc(66px + var(--unten));padding:12px 0;background:var(--grund)}
 @media (min-width:800px){.senden{bottom:0}}
 .wahl{display:flex;gap:8px;margin:0 0 12px}
@@ -124,7 +125,9 @@ dialog.blatt{width:min(560px,100vw);max-width:100vw;max-height:90vh;margin:auto 
 .blattinhalt .zeile{padding:8px 16px}
 .tagwahl label{display:flex;align-items:center;gap:14px;min-height:52px;margin:0;padding:6px 16px;cursor:pointer}
 .tagwahl input{flex:none;width:24px;height:24px;min-height:0;margin:0;accent-color:var(--akzent)}
-#kptnfuss,#cookfuss{position:sticky;bottom:0;padding:12px 0;background:var(--karte)}
+#tagsliste>div{padding:12px 0;border-top:1px solid var(--linie)}
+#tagsliste .chips{margin:8px 0 0}
+#kptnfuss,#cookfuss,#tagsfuss{position:sticky;bottom:0;padding:12px 0;background:var(--karte)}
 #kptnliste .bild,#cookliste .bild{width:56px;height:56px}
 .gross{width:100%;height:240px;border-radius:16px;margin:12px 0}
 .gross.ohne{display:none}
@@ -160,6 +163,7 @@ dialog h2{margin:0;overflow-wrap:anywhere}
   <div id="eingang"></div>
   <input id="suchtext" type="search" aria-label="Rezept suchen" placeholder="Rezept suchen">
   <div id="filter" class="chips" role="group" aria-label="Rezepte filtern"></div>
+  <button type="button" id="tagsauf" class="link">Schlagwörter vergeben</button>
   <div id="treffer"></div>
   <div class="knoepfe"><button id="anmeldung" class="link">Zugänge testen</button></div>
   <p id="anmeldetext" role="status"></p>
@@ -254,6 +258,19 @@ dialog h2{margin:0;overflow-wrap:anywhere}
     <div id="cookstand" class="meldung gut" role="status" hidden></div>
     <div id="cookliste"></div>
     <div id="cookfuss" hidden><button type="button" class="haupt breit" id="cookholen"></button></div>
+  </div>
+</dialog>
+<dialog id="tags" class="blatt" aria-labelledby="tagstitel">
+  <div class="blattkopf"><div><h2 id="tagstitel">Schlagwörter für Tandoor</h2></div><button type="button" class="zu" data-zu aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="blattinhalt">
+    <label for="tagstext">Diese Schlagwörter darf die KI vergeben</label>
+    <textarea id="tagstext" rows="3" maxlength="5000"></textarea>
+    <p class="leise">Mit Komma trennen. Neue Rezepte bekommen sie beim Speichern von selbst.</p>
+    <div class="knoepfe"><button type="button" id="tagslos">Vorschläge erstellen</button></div>
+    <div id="tagsfehler" class="meldung rot" role="alert" hidden></div>
+    <div id="tagsstand" class="meldung gut" role="status" hidden></div>
+    <div id="tagsliste"></div>
+    <div id="tagsfuss" hidden><button type="button" class="haupt breit" id="tagsholen"></button></div>
   </div>
 </dialog>
 <dialog id="planfenster" class="blatt" aria-labelledby="planfenstertitel">
@@ -370,12 +387,14 @@ async function ladeStatus() {
 const FILTER = ["Alle", "Tandoor", "Cookidoo", "TM7"];
 let filter = "Alle", sammlung = [], fertige = [], suchrunde = 0, tippuhr = null;
 $("filter").append(...FILTER.map(f => knopf(f, "", () => { filter = f; zeigeSammlung(); })));
+// Aus Cookidoo Geholtes steht nur einmal in der Liste.
+const herkunft = r => r.original ? "Tandoor und Cookidoo" : r.quelle;
 function zeigeSammlung() {
   $("filter").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.textContent === filter));
   const suche = $("suchtext").value.trim().toLowerCase(), tm7 = new Map(fertige.map(r => [r.id, r]));
   const alle = filter === "TM7"
     ? fertige.filter(r => r.name.toLowerCase().includes(suche)).map(r => ({...r, quelle: "Tandoor"}))
-    : sammlung.filter(r => filter === "Alle" || r.quelle === filter);
+    : sammlung.filter(r => filter === "Alle" || r.quelle === filter || (filter === "Cookidoo" && r.original));
   const raster = el("div", undefined, "raster");
   raster.append(...alle.map(r => {
     const f = tm7.get(r.id), b = knopf("", "", () => {
@@ -383,12 +402,10 @@ function zeigeSammlung() {
       location.hash = r.id + (filter === "TM7" ? "-tm7" : "");
     });
     const t = el("span", undefined, "text");
-    t.append(el("strong", r.name), el("small", !f ? r.quelle : f.fehler ? "TM7-Fassung: Fehler prüfen" : f.cookidoo ? "TM7-Fassung in Cookidoo" : "TM7-Fassung prüfen"));
+    t.append(el("strong", r.name), el("small", !f ? herkunft(r) : f.fehler ? "TM7-Fassung: Fehler prüfen" : f.cookidoo ? "TM7-Fassung in Cookidoo" : "TM7-Fassung prüfen"));
     b.append(bild(r.id, r.name), t); return b;
   }));
   const teile = [alle.length ? raster : el("p", filter === "TM7" && !suche ? "Noch keine. Öffne ein Rezept aus Tandoor und wandle es um." : "Nichts gefunden.", "leise")];
-  // Tandoor liefert höchstens 50 Rezepte je Suche.
-  if (!suche && sammlung.filter(r => r.quelle === "Tandoor").length >= 50) teile.push(el("p", "Weitere Rezepte findest du über die Suche.", "leise"));
   $("treffer").replaceChildren(...teile);
 }
 async function ladeSammlung() {
@@ -449,6 +466,87 @@ function zeigeWahl(was, rezepte, bildpfad) {
   $(was + "fuss").hidden = !neue.length;
   zaehleWahl(was, false);
 }
+// Schlagwörter: Die KI schlägt vor, eingetragen wird erst nach dem Durchsehen.
+let tagRunde = 0, tagVorschlaege = [], tagListe = [], tagLaeuft = false;
+const tagsOffen = () => tagVorschlaege.filter(r => r.neu.length);
+function zaehleTags() {
+  const n = tagsOffen().length;
+  $("tagsholen").disabled = !n || tagLaeuft;
+  if (!tagLaeuft) $("tagsholen").textContent = n ? `Bei ${n} ${n === 1 ? "Rezept" : "Rezepten"} eintragen` : "Nichts ausgewählt";
+}
+function tagChips(r, d, alle) {
+  const hat = new Set(r.hat.map(t => t.toLowerCase()));
+  d.replaceChildren(...(alle ? tagListe.filter(t => !hat.has(t.toLowerCase())) : r.vorschlag).map(t => {
+    const b = knopf(t, "", () => {
+      r.neu = r.neu.includes(t) ? r.neu.filter(x => x !== t) : [...r.neu, t];
+      b.setAttribute("aria-pressed", r.neu.includes(t)); zaehleTags();
+    });
+    b.setAttribute("aria-pressed", r.neu.includes(t)); return b;
+  }));
+  if (!alle) d.append(knopf("Andere", "", () => tagChips(r, d, true)));
+}
+function zeigeTags(vorschlaege) {
+  tagVorschlaege = (vorschlaege || []).map(r => ({...r, vorschlag: r.neu}));
+  $("tagsliste").replaceChildren(...tagVorschlaege.map(r => {
+    const d = el("div"), c = el("div", undefined, "chips");
+    d.append(el("strong", r.name)); if (r.hat.length) d.append(el("div", "Hat schon: " + r.hat.join(", "), "leise"));
+    tagChips(r, c, false); d.append(c); return d;
+  }));
+  $("tagsfuss").hidden = !tagVorschlaege.length; zaehleTags();
+}
+async function ladeTags(neu) {
+  const meine = ++tagRunde, aktuell = () => meine === tagRunde && $("tags").open;
+  try {
+    let s = await api("tags"), gewartet = neu;
+    if (!aktuell()) return;
+    tagListe = s.liste; $("tagstext").value = s.liste.join(", ");
+    while (s.laeuft && aktuell()) {
+      gewartet = true; $("tagslos").disabled = true; $("tagsfuss").hidden = true;
+      $("tagsliste").replaceChildren(el("p", "Die KI geht eure Rezepte durch. Das dauert meist unter einer Minute."));
+      await new Promise(f => setTimeout(f, 2000));
+      if (aktuell()) s = await api("tags");
+    }
+    if (!aktuell()) return;
+    zeige("tagsfehler", s.fehler); zeigeTags(s.vorschlaege);
+    if (gewartet && s.vorschlaege && !s.vorschlaege.length) zeige("tagsstand", "Kein Rezept braucht ein weiteres Schlagwort.");
+  } catch (e) { if (aktuell()) zeige("tagsfehler", e.message); }
+  if (meine === tagRunde) $("tagslos").disabled = false;
+}
+$("tagsauf").addEventListener("click", () => {
+  $("tags").showModal();
+  if (!tagLaeuft) { zeige("tagsfehler", ""); zeige("tagsstand", ""); $("tagsliste").replaceChildren(); $("tagsfuss").hidden = true; ladeTags(false); }
+});
+$("tagstext").addEventListener("change", async () => {
+  try { tagListe = (await api("tags/liste", {text: $("tagstext").value})).liste; zeige("tagsfehler", ""); }
+  catch (e) { zeige("tagsfehler", e.message); }
+});
+$("tagslos").addEventListener("click", async () => {
+  if (tagLaeuft) return;
+  $("tagslos").disabled = true; zeige("tagsfehler", ""); zeige("tagsstand", "");
+  try {
+    await api("tags/liste", {text: $("tagstext").value});
+    await api("tags/vorschlagen", {}); ladeTags(true);
+  } catch (e) { zeige("tagsfehler", e.message); $("tagslos").disabled = false; }
+});
+$("tagsholen").addEventListener("click", async () => {
+  const offene = tagsOffen();
+  let fertig = 0, panne = "";
+  tagLaeuft = true; zeige("tagsfehler", ""); zeige("tagsstand", ""); zaehleTags();
+  $("tagslos").disabled = true;
+  $("tagsliste").querySelectorAll("button").forEach(b => { b.disabled = true; });
+  // Beim ersten Fehler ist Schluss, damit sich nichts über alle Rezepte zieht.
+  for (const r of offene) {
+    $("tagsholen").textContent = `Trage ein: ${fertig + 1} von ${offene.length} ...`;
+    try { await api("tags/eintragen", {id: r.id, neu: r.neu}); fertig++; }
+    catch (e) { panne = `${r.name}: ${e.message}`; break; }
+  }
+  tagLaeuft = false; $("tagslos").disabled = false;
+  const erledigt = new Set(offene.slice(0, fertig).map(r => r.id));
+  zeigeTags(panne ? tagVorschlaege.filter(r => !erledigt.has(r.id)) : []);
+  zeige("tagsstand", fertig && `${fertig} ${fertig === 1 ? "Rezept hat" : "Rezepte haben"} jetzt neue Schlagwörter in Tandoor.`);
+  zeige("tagsfehler", panne);
+  $("tags").querySelector(".blattinhalt").scrollTo(0, 0);
+});
 const geholtText = n => `${n} ${n === 1 ? "Rezept ist" : "Rezepte sind"} jetzt in Tandoor.`;
 const kptnHaken = () => haken_("kptn"), zaehleKptn = () => zaehleWahl("kptn", kptnLaeuft);
 const zeigeKptn = () => zeigeWahl("kptn", kptnRezepte, id => `api/kptncook/${id}/bild`);
@@ -727,6 +825,7 @@ async function ladeTm7(id) {
     const a = el("a", "In Cookidoo öffnen", "knopf");
     a.href = d.original; a.target = "_blank"; a.rel = "noopener noreferrer";
     $("inhalt").replaceChildren(el("p", "Dieses Rezept stammt aus Cookidoo. Dort läuft das Original geführt auf eurem TM7."), a,
+      knopf("Originalschritte ansehen", "breit", () => { location.hash = d.original_id; }),
       el("h2", "Andere Mengen"), el("p", "Das Original hat feste Mengen. Braucht ihr andere, erstellt die KI eine eigene TM7-Fassung."),
       knopf("Eigene TM7-Fassung erstellen", "", b => umwandeln(id, "", b)));
     return;
@@ -901,7 +1000,7 @@ async function suchePlanrezept() {
     const ul = el("ul", undefined, "liste");
     for (const r of t) {
       const li = el("li"), b = knopf("", "mitbild", () => { $("planwahl").close(); $("blatt").close(); aenderePlan("tauschen", {...wahlZiel, neu: r.id}); });
-      b.append(bild(r.id, r.name), el("span", r.name, "titel"), el("span", r.quelle)); li.append(b); ul.append(li);
+      b.append(bild(r.id, r.name), el("span", r.name, "titel"), el("span", herkunft(r))); li.append(b); ul.append(li);
     }
     $("plantreffer").replaceChildren(t.length ? ul : el("p", "Nichts gefunden.", "leise"));
   } catch (e) { if (meine === planrunde) { $("plantreffer").replaceChildren(); zeige("planwahlfehler", e.message); } }

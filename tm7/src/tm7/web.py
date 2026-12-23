@@ -19,7 +19,7 @@ import aiohttp
 from aiohttp import web
 from pydantic import ValidationError
 
-from . import config, klassisch, kptncook, merkzettel, teilen
+from . import config, klassisch, kptncook, merkzettel, tags, teilen
 from .anzeige import einstellung_text, tandoor_text, zahl
 from .cookidoo import (
     ORIGINAL,
@@ -106,6 +106,9 @@ class Zustand:
     favoriten: dict[str, dict[str, Any]] = field(default_factory=dict)
     uebernahme: asyncio.Lock = field(default_factory=asyncio.Lock)
     uebertragung: Uebertragung | None = None
+    taggt: asyncio.Task[None] | None = None
+    tagfehler: str | None = None
+    tagvorschlaege: list[dict[str, Any]] | None = None
 
     def pfad(self, rezept_id: int) -> Path:
         return self.ordner / f"{rezept_id}.json"
@@ -130,6 +133,10 @@ class Zustand:
     def uebernommen(self) -> Path:
         """Aus KptnCook und Cookidoo Geholtes. Der Name stammt aus der Zeit nur mit KptnCook."""
         return self.ordner.parent / "kptncook.json"
+
+    @property
+    def schlagwoerter(self) -> Path:
+        return self.ordner.parent / "schlagwoerter.txt"
 
     @property
     def merkzettel(self) -> Path:
@@ -218,10 +225,14 @@ async def rezepte(request: web.Request) -> web.Response:
     return web.json_response(liste)
 
 
-def cookidoo_link(app: web.Application, rezept_id: int) -> str | None:
-    """Das Original in Cookidoo, wenn das Tandoor-Rezept von dort stammt."""
+def cookidoo_original(app: web.Application, rezept_id: int) -> str | None:
+    """Kennung des Originals, wenn das Tandoor-Rezept aus Cookidoo stammt."""
     da = kptncook.lies_merkliste(app[ZUSTAND].uebernommen)
-    original = next((k for k, i in da.items() if i == rezept_id and ORIGINAL.fullmatch(k)), None)
+    return next((k for k, i in da.items() if i == rezept_id and ORIGINAL.fullmatch(k)), None)
+
+
+def cookidoo_link(app: web.Application, rezept_id: int) -> str | None:
+    original = cookidoo_original(app, rezept_id)
     if original is None:
         return None
     if gemerkt := lies_gemerkte(app).get(original):
@@ -237,6 +248,7 @@ async def rezept(request: web.Request) -> web.Response:
         "laeuft": rezept_id in zustand.laufend,
         "meldung": zustand.fehler.get(rezept_id),
         "original": cookidoo_link(request.app, rezept_id),
+        "original_id": cookidoo_original(request.app, rezept_id),
         "rezept": None,
     }
     if zustand.pfad(rezept_id).is_file():
@@ -808,18 +820,39 @@ async def plan_entfernen(request: web.Request) -> web.Response:
 
 
 async def plan_rezepte(request: web.Request) -> web.Response:
-    """Rezepte zum Selbstwählen, aus Tandoor und schon gelesenen Cookidoo-Listen."""
+    """Rezepte zum Selbstwählen, aus Tandoor und schon gelesenen Cookidoo-Listen.
+
+    Ein nach Tandoor geholtes Original steht nur einmal da, mit "original" als Verweis.
+    """
     text = request.query.get("text", "").strip()
-    treffer = [
-        {"id": i, "name": n, "quelle": "Tandoor"}
-        for i, n in await tandoor(request.app[SITZUNG]).suche(text)
+    ziel = tandoor(request.app[SITZUNG])
+    vorhanden = await ziel.alle_namen()
+    gemerkt = lies_gemerkte(request.app)
+    geholt = {
+        k: i
+        for k, i in kptncook.lies_merkliste(request.app[ZUSTAND].uebernommen).items()
+        if ORIGINAL.fullmatch(k) and i in vorhanden
+    }
+    original = {i: k for k, i in geholt.items()}
+
+    def passt(name: str) -> bool:
+        return text.casefold() in name.casefold()
+
+    treffer = {i for i, n in vorhanden.items() if passt(n)}
+    # In Tandoor kann das Rezept inzwischen anders heißen als in Cookidoo.
+    treffer |= {i for k, i in geholt.items() if k in gemerkt and passt(gemerkt[k]["name"])}
+    if text:  # Tandoor findet auch ähnliche Schreibweisen.
+        treffer |= {i for i, _ in await ziel.suche(text) if i in vorhanden}
+    liste = [
+        {"id": i, "name": vorhanden[i], "quelle": "Tandoor", "original": original.get(i)}
+        for i in treffer
     ]
-    treffer += [
-        {"id": i, "name": r["name"], "quelle": "Cookidoo", "link": r["link"]}
-        for i, r in lies_gemerkte(request.app).items()
-        if text.casefold() in r["name"].casefold()
+    liste += [
+        {"id": k, "name": r["name"], "quelle": "Cookidoo", "link": r["link"], "original": None}
+        for k, r in gemerkt.items()
+        if k not in geholt and passt(r["name"])
     ]
-    return web.json_response(sorted(treffer, key=lambda t: t["name"].casefold()))
+    return web.json_response(sorted(liste, key=lambda t: t["name"].casefold()))
 
 
 async def plan_tauschen(request: web.Request) -> web.Response:
@@ -1095,7 +1128,87 @@ async def uebernimm(
             # Die Bildadresse kann einen Schlüssel enthalten, deshalb steht sie nicht im Protokoll.
             _LOG.warning("Das Bild zu Rezept %s kam nicht mit.", nummer)
             hinweise.append("Das Bild kam nicht mit. Du kannst es in Tandoor selbst hinzufügen.")
+    await tagge_neues(app, nummer)
     return nummer, " ".join(hinweise) or None
+
+
+async def tagge_neues(app: web.Application, nummer: int) -> None:
+    """Schlagwörter sind Beiwerk: Klappt es nicht, ist das Rezept trotzdem gespeichert."""
+    erlaubt = tags.lies_liste(app[ZUSTAND].schlagwoerter)
+    if not erlaubt:
+        return
+    try:
+        ziel = tandoor(app[SITZUNG])
+        neu = await tags.ordne_zu(ki(app[SITZUNG]), [await ziel.daten(nummer)], erlaubt)
+        await ziel.ergaenze_schlagwoerter(nummer, neu.get(nummer, []))
+    except TM7Fehler as e:
+        _LOG.warning("Schlagwörter zu Rezept %s: %s", nummer, e)
+
+
+async def tags_stand(request: web.Request) -> web.Response:
+    zustand = request.app[ZUSTAND]
+    return web.json_response(
+        {
+            "liste": tags.lies_liste(zustand.schlagwoerter),
+            "laeuft": zustand.taggt is not None,
+            "fehler": zustand.tagfehler,
+            "vorschlaege": zustand.tagvorschlaege,
+        }
+    )
+
+
+async def tags_liste(request: web.Request) -> web.Response:
+    liste = tags.trenne(str((await json_daten(request)).get("text") or "")[:5000])
+    request.app[ZUSTAND].schlagwoerter.write_text("\n".join(liste), encoding="utf-8")
+    return web.json_response({"liste": liste})
+
+
+async def tags_vorschlagen(request: web.Request) -> web.Response:
+    """Schlägt für alle Rezepte in Tandoor Schlagwörter vor und trägt noch nichts ein."""
+    app, zustand = request.app, request.app[ZUSTAND]
+    if zustand.taggt:
+        raise TM7Fehler("Die KI ordnet gerade schon Schlagwörter zu.")
+    erlaubt = tags.lies_liste(zustand.schlagwoerter)
+    if not erlaubt:
+        raise TM7Fehler("Bitte zuerst mindestens ein Schlagwort angeben.")
+    frage, ziel = ki(app[SITZUNG]), tandoor(app[SITZUNG])
+
+    async def arbeite() -> None:
+        try:
+            daten, _ = await ziel.alle_daten(None, 2000)
+            neu = await tags.ordne_zu(frage, daten, erlaubt)
+            zustand.tagvorschlaege = sorted(
+                (
+                    {"id": r["id"], "name": r["name"], "hat": tags.namen(r), "neu": neu[r["id"]]}
+                    for r in daten
+                    if neu.get(r["id"])
+                ),
+                key=lambda r: r["name"].casefold(),
+            )
+        except TM7Fehler as e:
+            zustand.tagfehler = str(e)
+        except Exception:  # noqa: BLE001 - läuft im Hintergrund, sonst sieht es niemand
+            _LOG.exception("Schlagwörter vorschlagen fehlgeschlagen")
+            zustand.tagfehler = "Unerwarteter Fehler. Einzelheiten stehen im Protokoll."
+        finally:
+            zustand.taggt = None
+
+    zustand.tagfehler = zustand.tagvorschlaege = None
+    zustand.taggt = asyncio.create_task(arbeite())
+    return web.json_response({"laeuft": True})
+
+
+async def tags_eintragen(request: web.Request) -> web.Response:
+    daten, zustand = await json_daten(request), request.app[ZUSTAND]
+    nummer, neu = daten.get("id"), daten.get("neu")
+    if not isinstance(nummer, int) or not isinstance(neu, list):
+        raise TM7Fehler("Ungültige Anfrage.")
+    erlaubt = tags.lies_liste(zustand.schlagwoerter)
+    await tandoor(request.app[SITZUNG]).ergaenze_schlagwoerter(
+        nummer, [w for w in erlaubt if w in neu]
+    )
+    zustand.tagvorschlaege = [r for r in zustand.tagvorschlaege or [] if r["id"] != nummer]
+    return web.json_response({"ok": True})
 
 
 async def eingang_loeschen(request: web.Request) -> web.Response:
@@ -1446,6 +1559,8 @@ async def _dienste(app: web.Application):
         ]
         if app[ZUSTAND].plant:
             aufgaben.append(app[ZUSTAND].plant)
+        if app[ZUSTAND].taggt:
+            aufgaben.append(app[ZUSTAND].taggt)
         if (u := app[ZUSTAND].uebertragung) and u.aufgabe:
             aufgaben.append(u.aufgabe)
         for aufgabe in aufgaben:
@@ -1488,6 +1603,10 @@ def baue_app(ordner: Path, erlaubt: set[str]) -> web.Application:
             web.post("/api/plan/entfernen", plan_entfernen),
             web.get("/api/plan/rezepte", plan_rezepte),
             web.get("/api/schlagwoerter", schlagwoerter),
+            web.get("/api/tags", tags_stand),
+            web.post("/api/tags/liste", tags_liste),
+            web.post("/api/tags/vorschlagen", tags_vorschlagen),
+            web.post("/api/tags/eintragen", tags_eintragen),
             web.get("/api/cookidoo/listen", cookidoo_listen),
             web.get("/api/cookidoo/merkliste", cookidoo_merkliste),
             web.get("/api/cookidoo/holen", cookidoo_stand),

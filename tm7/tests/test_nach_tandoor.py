@@ -189,8 +189,16 @@ def test_holen_und_ansehen(tmp_path, monkeypatch):
                 assert r["quelle"] == "Tandoor" and r["zutaten"][0] == "200 g Möhren"
                 assert (await hole("/api/rezepte/50"))["original"] == LINK
 
+                # In der Liste steht es nur einmal, auch wenn es in Tandoor anders heißt.
+                assert [(r["id"], r["original"]) for r in await hole("/api/plan/rezepte")] == [
+                    (50, "r7")
+                ]
+                angelegt[50]["name"] = "Unsere Bolo"
+                assert [r["id"] for r in await hole("/api/plan/rezepte?text=linsen")] == [50]
+
                 # Der Weg über einen eingefügten Link: ansehen, speichern, keine KI-Fassung.
                 angelegt.clear()
+                assert [r["id"] for r in await hole("/api/plan/rezepte")] == ["r7"]
                 _, d = await sende("/api/eingang", {"text": LINK})
                 while (e := await hole(f"/api/eingang/{d['id']}"))["laeuft"]:
                     await asyncio.sleep(0.02)

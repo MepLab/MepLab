@@ -1,3 +1,12 @@
+# 0.12.0
+
+- Die KI vergibt Schlagwörter in Tandoor, zum Beispiel Kuchen, Brot oder Grillen: für vorhandene Rezepte
+  unter **Rezepte > Schlagwörter vergeben** nach dem Durchsehen, für neue gleich beim Speichern. Die
+  Liste der Schlagwörter ist änderbar, vorhandene bleiben erhalten.
+- Nach Tandoor geholte Cookidoo-Rezepte stehen in der Rezeptliste nur noch einmal. Das Original bleibt
+  über „Thermomix“ erreichbar.
+- Die Rezeptliste zeigt alle Rezepte aus Tandoor, nicht nur die ersten 50.
+
 # 0.11.1
 
 - Ein Tipp auf ein Rezept zeigt jetzt das ganze Rezept mit Bild, Zutaten und Zubereitung.

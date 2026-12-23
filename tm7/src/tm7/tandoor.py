@@ -124,6 +124,21 @@ class Tandoor:
         daten = await self._get("keyword/", page_size="200")
         return [{"id": k["id"], "name": k.get("label") or k["name"]} for k in daten["results"]]
 
+    async def ergaenze_schlagwoerter(self, rezept_id: int, neu: list[str]) -> None:
+        """Hängt Schlagwörter an. Tandoor legt fehlende an, vorhandene bleiben am Rezept."""
+        vorher = await self.daten(rezept_id)
+        alte = [{"id": k["id"], "name": k["name"]} for k in vorher.get("keywords") or []]
+        hat = {k["name"].casefold() for k in alte}
+        dazu = [{"name": n} for n in neu if n.casefold() not in hat]
+        if not dazu:
+            return
+        await self._anfrage("PATCH", f"recipe/{rezept_id}/", json={"keywords": alte + dazu})
+        nachher = await self.daten(rezept_id)
+        jetzt = {k["name"].casefold() for k in nachher.get("keywords") or []}
+        erwartet = hat | {k["name"].casefold() for k in dazu}
+        if not erwartet <= jetzt or len(nachher["steps"]) != len(vorher["steps"]):
+            raise TM7Fehler("Tandoor hat die Schlagwörter nicht wie erwartet gespeichert.")
+
     async def alle_daten(
         self, schlagwort: int | None, hoechstens: int
     ) -> tuple[list[dict[str, Any]], int]:

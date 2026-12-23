@@ -73,6 +73,14 @@ gedacht.
 Ein Tipp auf ein Rezept zeigt Bild, Zutaten und Zubereitung. Bei Rezepten aus Tandoor wechselt ihr oben
 zwischen **Rezept** und **Thermomix**. Dort erstellt, prüft und sendet ihr die TM7-Fassung.
 
+## Schlagwörter
+
+**Rezepte > Schlagwörter vergeben** lässt die KI eure Rezepte in Tandoor einordnen, zum Beispiel als
+Kuchen, Brot oder Grillen. Welche Wörter sie verwenden darf, legt ihr dort selbst fest. Ihr seht die
+Vorschläge durch, tippt an, was passt, und tragt sie ein. Vorhandene Schlagwörter bleiben immer
+erhalten. Neue Rezepte bekommen ihre Schlagwörter beim Speichern in Tandoor von selbst. Soll das nicht
+passieren, leert die Liste.
+
 ## Wochenplan
 
 1. Unter **Woche** auf **Neuer Plan** tippen und eintragen, was im Kühlschrank ist, was ihr euch wünscht
@@ -113,7 +121,7 @@ der Bring-App ein Passwort fest. Andere To-do-Listen in Home Assistant gehen auc
 ## Was die App darf und was nicht
 
 - In Tandoor legt sie neue Rezepte an, wenn ihr auf den Knopf drückt. An vorhandenen Rezepten ergänzt
-  oder erneuert sie nur den Schritt „TM7-Fassung“.
+  oder erneuert sie nur den Schritt „TM7-Fassung“ und ergänzt Schlagwörter.
 - Geteilte Links öffnet sie im Internet, aber nie Adressen im Heimnetz.
 - In Cookidoo legt sie nur etwas an oder ändert es, wenn ihr auf den Knopf drückt. Löschen
   kann sie dort nur ein leeres Rezept, das sie selbst gerade angelegt hat und nicht füllen konnte.
