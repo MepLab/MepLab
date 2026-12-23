@@ -87,20 +87,24 @@ async def ordne_zu(
             {"role": "system", "content": ANWEISUNG},
             {"role": "user", "content": json.dumps(eingabe, ensure_ascii=False)},
         ]
+        gelesen: list[Zuordnung] | None = None
         for _ in range(versuche):
             antwort = await frage(nachrichten)
             try:
                 gelesen = Antwort.model_validate_json(json_teil(antwort)).rezepte
-                break
+                fehlend = sorted(teil.keys() - {z.id for z in gelesen})
+                if not fehlend:
+                    break
+                klage = (
+                    f"Es fehlen die Rezepte {fehlend}. Gib das JSON mit allen Rezepten erneut aus."
+                )
             except ValidationError:
-                nachrichten += [
-                    {"role": "assistant", "content": antwort},
-                    {
-                        "role": "user",
-                        "content": "Das passt nicht zur Form. Gib das JSON erneut aus.",
-                    },
-                ]
-        else:
+                klage = "Das passt nicht zur Form. Gib das JSON erneut aus."
+            nachrichten += [
+                {"role": "assistant", "content": antwort},
+                {"role": "user", "content": klage},
+            ]
+        if gelesen is None:
             raise TM7Fehler("Die KI hat keine lesbaren Schlagwörter geliefert. Bitte noch einmal.")
         for z in gelesen:
             if z.id in teil:

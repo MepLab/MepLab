@@ -1177,11 +1177,14 @@ async def tags_vorschlagen(request: web.Request) -> web.Response:
         try:
             daten, _ = await ziel.alle_daten(None, 2000)
             neu = await tags.ordne_zu(frage, daten, erlaubt)
+            liste = {w.casefold() for w in erlaubt}
+            # Rezepte ganz ohne passendes Schlagwort kommen mit, damit sie nicht unbemerkt bleiben.
             zustand.tagvorschlaege = sorted(
                 (
-                    {"id": r["id"], "name": r["name"], "hat": tags.namen(r), "neu": neu[r["id"]]}
+                    {"id": r["id"], "name": r["name"], "hat": hat, "neu": neu.get(r["id"], [])}
                     for r in daten
-                    if neu.get(r["id"])
+                    for hat in [tags.namen(r)]
+                    if neu.get(r["id"]) or not liste & {n.casefold() for n in hat}
                 ),
                 key=lambda r: r["name"].casefold(),
             )

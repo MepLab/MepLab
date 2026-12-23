@@ -1,3 +1,8 @@
+# 0.12.1
+
+- Lässt die KI beim Vergeben der Schlagwörter ein Rezept aus, fragt die App nach. Rezepte ohne Vorschlag
+  stehen mit in der Liste und lassen sich selbst einordnen.
+
 # 0.12.0
 
 - Die KI vergibt Schlagwörter in Tandoor, zum Beispiel Kuchen, Brot oder Grillen: für vorhandene Rezepte

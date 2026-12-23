@@ -31,8 +31,12 @@ def test_vorschlagen_und_eintragen(tmp_path, monkeypatch):
             "steps": [{"id": 1, "ingredients": [{"food": {"name": "Mehl"}}]}],
         }
 
-    bestand = {1: rezept(1, "Apfelkuchen", "Omas", "kuchen"), 2: rezept(2, "Bauernbrot")}
-    geaendert, antworten = [], ["kein JSON"]
+    bestand = {
+        1: rezept(1, "Apfelkuchen", "Omas", "kuchen"),
+        2: rezept(2, "Bauernbrot"),
+        3: rezept(3, "Dip"),
+    }
+    geaendert, antworten = [], ['{"rezepte": []}', "kein JSON"]
     vergisst = False
 
     async def liste(_):
@@ -56,6 +60,7 @@ def test_vorschlagen_und_eintragen(tmp_path, monkeypatch):
         zuordnung = [
             {"id": 1, "schlagwoerter": ["Kuchen", "Dessert", "Erfunden"]},
             {"id": 2, "schlagwoerter": ["Brot"]},
+            {"id": 3, "schlagwoerter": []},
             {"id": 99, "schlagwoerter": ["Brot"]},
         ]
         inhalt = antworten.pop() if antworten else json.dumps({"rezepte": zuordnung})
@@ -86,12 +91,14 @@ def test_vorschlagen_und_eintragen(tmp_path, monkeypatch):
                 assert (await (await c.get("/api/tags")).json())["liste"] == tags.VORGABE
                 assert await sende("liste", {"text": "Kuchen, Brot, Dessert"}) == 200
                 assert await sende("vorschlagen", {}) == 200
+                # Unlesbares und Lücken fragt die App noch einmal nach.
                 while (d := await (await c.get("/api/tags")).json())["laeuft"]:
                     await asyncio.sleep(0.02)
-                assert d["fehler"] is None and geaendert == []
+                assert not antworten and d["fehler"] is None and geaendert == []
                 assert [(r["id"], r["hat"], r["neu"]) for r in d["vorschlaege"]] == [
                     (1, ["Omas", "kuchen"], ["Dessert"]),
                     (2, [], ["Brot"]),
+                    (3, [], []),
                 ]
 
                 # Vorhandene bleiben, Unbekanntes kommt nicht hinein.
