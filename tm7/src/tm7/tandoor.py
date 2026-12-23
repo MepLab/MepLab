@@ -129,9 +129,18 @@ class Tandoor:
         vorher = await self.daten(rezept_id)
         alte = [{"id": k["id"], "name": k["name"]} for k in vorher.get("keywords") or []]
         hat = {k["name"].casefold() for k in alte}
-        dazu = [{"name": n} for n in neu if n.casefold() not in hat]
-        if not dazu:
+        neu = [n for n in neu if n.casefold() not in hat]
+        if not neu:
             return
+        # Tandoor unterscheidet groß und klein. Gibt es „beilage“ schon, kommt kein „Beilage“ dazu.
+        bekannt: dict[str, dict[str, Any]] = {}
+        for seite in range(1, 51):
+            daten = await self._get("keyword/", page_size="200", page=str(seite))
+            for k in daten["results"]:
+                bekannt.setdefault(k["name"].casefold(), {"id": k["id"], "name": k["name"]})
+            if not daten.get("next"):
+                break
+        dazu = [bekannt.get(n.casefold(), {"name": n}) for n in neu]
         await self._anfrage("PATCH", f"recipe/{rezept_id}/", json={"keywords": alte + dazu})
         nachher = await self.daten(rezept_id)
         jetzt = {k["name"].casefold() for k in nachher.get("keywords") or []}

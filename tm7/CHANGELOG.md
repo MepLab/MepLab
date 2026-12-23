@@ -1,3 +1,7 @@
+# 0.12.2
+
+- Gibt es ein Schlagwort in Tandoor schon klein geschrieben, nimmt die App dieses und legt kein zweites an.
+
 # 0.12.1
 
 - Lässt die KI beim Vergeben der Schlagwörter ein Rezept aus, fragt die App nach. Rezepte ohne Vorschlag

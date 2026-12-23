@@ -39,6 +39,9 @@ def test_vorschlagen_und_eintragen(tmp_path, monkeypatch):
     geaendert, antworten = [], ['{"rezepte": []}', "kein JSON"]
     vergisst = False
 
+    async def worte(_):
+        return web.json_response({"results": [{"id": 5, "name": "brot", "label": "brot"}]})
+
     async def liste(_):
         return web.json_response({"results": list(bestand.values())})
 
@@ -70,6 +73,7 @@ def test_vorschlagen_und_eintragen(tmp_path, monkeypatch):
         nonlocal vergisst
         dienste = web.Application()
         dienste.router.add_get("/api/recipe/", liste)
+        dienste.router.add_get("/api/keyword/", worte)
         dienste.router.add_get("/api/recipe/{id}/", eins)
         dienste.router.add_patch("/api/recipe/{id}/", aendern)
         dienste.router.add_post("/v1/chat/completions", ki)
@@ -114,7 +118,7 @@ def test_vorschlagen_und_eintragen(tmp_path, monkeypatch):
                 # Neue Rezepte bekommen sie gleich mit.
                 vergisst = False
                 await tm7_web.tagge_neues(app, 2)
-                assert tags.namen(bestand[2]) == ["Brot"]
+                assert bestand[2]["keywords"] == [{"id": 5, "name": "brot"}]
 
     (tmp_path / "rezepte").mkdir()
     asyncio.run(lauf())
